@@ -35,6 +35,7 @@ before the class was renamed from `PLASTICRegressor`.
 | `configs/main_datasets.txt`, `configs/tuning_datasets.txt`, `configs/ablation_datasets.txt` | Datasets (ARFF names without extension) |
 | `analysis/analyze.py` | Ranks, Friedman and Shaffer tests, 2-D CD diagrams (critdd; one row per measure), LaTeX tables |
 | `analysis/plot_trace.py` | Figure of the motivating experiment (`paper/figures/trace.pdf`) |
+| `analysis/plot_ablation.py` | Figure of the ablation study (`paper/figures/ablation_ranks.pdf`): average ranks of the variants in adjusted R², peak memory and wall time, with the variants that differ significantly from BRIM (Shaffer) starred; run after `analyze.py` |
 | `analysis/plot_hyperparams.py` | Figures of the hyperparameter grid of BRIM (`paper/figures/hyper_{tradeoff,sensitivity}.pdf`): ranks of all configurations with the Pareto front, and one hyperparameter changed at a time from the selected configuration |
 | `analysis/check_paper_tables.py` | Checks that `paper/brim_paper.tex` contains every generated table it uses, as generated |
 | `results/raw/*.csv` | One line per run (see below) |
@@ -95,6 +96,7 @@ python3 analysis/select_sgbt.py        # results/raw/sgbt_tuning.csv  -> configs
 python3 analysis/analyze.py            # main, ablation, OzaBag and SGBR ensembles (results/raw/{main,ablation,ensemble}.csv)
 python3 analysis/analyze_sgbt.py       # SGBT classification (results/raw/sgbt.csv)
 python3 analysis/plot_trace.py         # motivating experiment (results/raw/trace.csv)
+python3 analysis/plot_ablation.py      # ablation: average ranks per measure (results/summary/ablation_*.csv)
 python3 analysis/plot_hyperparams.py   # BRIM grid: trade-off and sensitivity figures (results/raw/tuning/)
 
 # 3. Check: nothing changed unless the raw results did; the paper uses the current tables
