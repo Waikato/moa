@@ -3,7 +3,8 @@
 critical difference (CD) diagrams.
 
 Reads results/raw/main.csv, results/raw/ablation.csv and results/raw/ensemble.csv (written by scripts/run_*.sh; the
-OzaBag and the SGBR ensembles are analyzed separately, as ensemble_oza and ensemble_sgbr) and writes
+OzaBag and the SGBR ensembles are analyzed separately, as ensemble_oza and ensemble_sgbr, on all datasets: a run stopped
+at the time limit ranks last on its dataset) and writes
   results/summary/*.csv          per-dataset means over seeds, ranks, average ranks, adjusted p-values
   paper/figures/cd_*.pdf|png     2-D CD diagrams (critdd; one row per measure) of the main and ensemble experiments,
                                  with the groups of the Shaffer post-hoc test (needs pdflatex with pgfplots, pdftoppm)
@@ -232,7 +233,10 @@ def fmt_value(column, v, unit=None):
 
 def fmt_cell(column, mean, sd):
     """Mean and standard deviation over the seeds. The deviation is omitted when the mean is not shown (diverging
-    adjusted R^2), and shown in the unit of the mean for memory."""
+    adjusted R^2), and shown in the unit of the mean for memory. A run stopped at the time limit (infinite: ranked last)
+    is shown as t/o."""
+    if np.isinf(mean):
+        return "t/o"
     cell = fmt_value(column, mean)
     if column == "adj_r2" and abs(mean) >= 10:
         return cell
@@ -265,7 +269,10 @@ def latex_table(means, sds, ranks, methods, column, label, caption, path, best_h
         f.write("\n".join(lines) + "\n")
 
 
-def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_prefix=""):
+def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_prefix="", timeouts_last=False):
+    """Analyzes one experiment. Without timeouts_last, only the datasets on which all methods have a result are compared;
+    with it, all datasets are, and a method that has no result on a dataset (a run with the measure missing, i.e., stopped
+    at the time limit, with any seed) ranks last there in every measure (shown as t/o in the tables)."""
     if not os.path.exists(csv):
         print(f"[{name}] {csv} not found, skipped")
         return None
@@ -281,7 +288,13 @@ def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_pref
     avg_rank_rows = []
     cd_rows = []  # (table, higher is better, groups, label) of each measure, for the 2-D CD diagram
     for column, label, higher, short in metrics(memory):
-        table = means.pivot(index="dataset", columns="config", values=column)[methods].dropna()
+        table = means.pivot(index="dataset", columns="config", values=column)[methods]
+        if timeouts_last:
+            stopped = (raw.assign(stopped=raw[column].isna()).groupby(["dataset", "config"])["stopped"].any()
+                       .unstack().reindex(index=table.index, columns=methods).fillna(True).astype(bool))
+            table = table.mask(stopped, -np.inf if higher else np.inf)
+        else:
+            table = table.dropna()
         ranks = rank_matrix(table.values, higher)
         avg = ranks.mean(axis=0)
         chi2, f, p = friedman(ranks)
@@ -301,7 +314,8 @@ def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_pref
         latex_table(table, sd_table, ranks, methods, column, f"tab:{name}-{short}",
                     f"{caption_prefix}{label} per dataset: mean $\\pm$ standard deviation over three seeds "
                     f"({'higher' if higher else 'lower'} is better; best mean in bold"
-                    f"{'; KB unless marked M for MB' if short == 'memory' else '; seconds' if short == 'time' else ''}).",
+                    f"{'; KB unless marked M for MB' if short == 'memory' else '; seconds' if short == 'time' else ''}"
+                    f"{'; t/o: stopped at the time limit, ranked last' if np.isinf(table.values).any() else ''}).",
                     os.path.join(EXP_DIR, "paper", "tables", f"{name}_{short}.tex"), higher)
         out[short] = (table, ranks, avg, p, posthoc)
     if cd:
@@ -345,10 +359,12 @@ def main():
     ensemble_config = os.path.join(EXP_DIR, "configs", "ensemble_methods.tsv")
     if "ensemble" in args.only and os.path.exists(ensemble_config):
         ensemble_methods = [l.split("\t")[0] for l in open(ensemble_config) if l.strip() and not l.startswith("#")]
-        # OzaBag and SGBR are compared separately, each on the datasets on which all of its methods completed
+        # OzaBag and SGBR are compared separately, each on all datasets: a run stopped at the time limit (SGBR-FIMTDD on
+        # SUP3A and SUP3G) ranks last on its dataset in every measure
         for key, label in [("oza", "OzaBag"), ("sgbr", "SGBR")]:
             analyze(f"ensemble_{key}", os.path.join(EXP_DIR, "results", "raw", "ensemble.csv"), args.alpha, True,
-                    [m for m in ensemble_methods if m.startswith(label + "-")], FINAL_MEMORY, f"{label} ensembles: ")
+                    [m for m in ensemble_methods if m.startswith(label + "-")], FINAL_MEMORY, f"{label} ensembles: ",
+                    timeouts_last=True)
 
 
 if __name__ == "__main__":

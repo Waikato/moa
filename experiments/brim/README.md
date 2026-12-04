@@ -192,7 +192,9 @@ The ensemble experiments are much more expensive than the others (SGBR trains 10
 
 `scripts/run_all_ensembles.sh` runs tuning, selection and the ensembles unattended (e.g., in tmux), with
 `TUNING_PARALLEL` and `MAIN_PARALLEL` jobs and `PYTHON` for the selection. Then `python3 analysis/analyze.py --only
-ensemble` writes `paper/tables/ensemble_*.tex` and `paper/figures/cd_ensemble_{oza,sgbr}.pdf`.
+ensemble` writes `paper/tables/ensemble_*.tex` and `paper/figures/cd_ensemble_{oza,sgbr}.pdf`. OzaBag and SGBR
+are each analyzed on all 16 datasets: a run stopped at the time limit (SGBR-FIMTDD on SUP3A and SUP3G, all seeds) ranks
+last on its dataset in every measure and is shown as t/o in the per-dataset tables.
 
 Ablation (`configs/ablation_variants.tsv`), the selected BRIM with one component removed (an option of the variant
 replaces the tuned one, e.g., `-k 0`):
