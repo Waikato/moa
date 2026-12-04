@@ -5,7 +5,8 @@ critical difference (CD) diagrams.
 Reads results/raw/main.csv, results/raw/ablation.csv and results/raw/ensemble.csv (written by scripts/run_*.sh; the
 OzaBag and the SGBR ensembles are analyzed separately, as ensemble_oza and ensemble_sgbr) and writes
   results/summary/*.csv          per-dataset means over seeds, ranks, average ranks, adjusted p-values
-  paper/figures/cd_*.pdf|png     CD diagrams (main experiments) annotated with the Shaffer post-hoc test
+  paper/figures/cd_*.pdf|png     2-D CD diagrams (critdd; one row per measure) of the main and ensemble experiments,
+                                 with the groups of the Shaffer post-hoc test (needs pdflatex with pgfplots, pdftoppm)
   paper/tables/*.tex             LaTeX tables used by the paper
 
 Evaluation measures (means over the seeds of each dataset):
@@ -20,10 +21,14 @@ import argparse
 import itertools
 import math
 import os
+import shutil
+import subprocess
+import tempfile
 from functools import lru_cache
 
 import numpy as np
 import pandas as pd
+from critdd import Diagrams, tikz_2d
 from scipy import stats
 
 import matplotlib
@@ -160,6 +165,60 @@ def cd_diagram(avg_ranks, names, posthoc, alpha, title, path):
     plt.close(fig)
 
 
+# --------------------------------------------------------------------------------------------- 2-D CD diagram
+class ShafferDiagrams(Diagrams):
+    """critdd's 2-D CD diagrams (one row per measure on a common rank axis), with the groups of the Shaffer post-hoc
+    test of this script instead of critdd's own (pairwise Wilcoxon tests with the Holm adjustment)."""
+
+    def __init__(self, Xs, groups, **kwargs):
+        super().__init__(Xs, **kwargs)
+        self.groups = groups
+
+    def to_str(self, **kwargs):
+        return tikz_2d.to_str(np.stack([d.average_ranks for d in self.diagrams]), self.groups, self.treatment_names,
+                              self.diagram_names, **kwargs)
+
+
+def method_style(name):
+    """pgfplots style of a method: the color gives the family (baselines in gray, each with its own mark), the mark
+    gives the memory budget of a BRIM variant (none, 1 MB, 100 KB) or the variant without re-evaluation (noV)."""
+    base = name.split("-", 1)[1] if name.startswith(("OzaBag-", "SGBR-")) else name
+    if not base.startswith("BRIM"):
+        return {"FIMTDD": "black, mark=o", "ORTO": "black!55, mark=square",
+                "AMRules": "black!55, mark=triangle", "SGT": "black!55, mark=diamond"}.get(base, "black, mark=o")
+    color = "orange!85!black" if base.startswith("BRIM-fast") else "blue!75!black"
+    mark = ("mark=square*" if base.endswith("-1MB") else "mark=triangle*" if base.endswith("-100KB")
+            else "mark=diamond*" if base.endswith("-noV") else "mark=*")
+    return f"{color}, {mark}, mark options={{fill={color}}}"
+
+
+def cd_diagram_2d(tables, highers, groups, names, diagram_names, path):
+    """One 2-D CD diagram (critdd) of all the measures; groups[i] are the index arrays of the methods that are not
+    significantly different in measure i. Written as PDF (pdflatex, with fixed dates so that reruns give identical
+    files) and PNG."""
+    Xs = [-t.values if higher else t.values for t, higher in zip(tables, highers)]  # all as minimization
+    diagrams = ShafferDiagrams(Xs, groups, diagram_names=diagram_names, treatment_names=names, maximize_outcome=False)
+    for d, t, higher in zip(diagrams.diagrams, tables, highers):  # same ranks as rank_matrix
+        assert np.allclose(d.average_ranks, rank_matrix(t.values, higher).mean(axis=0))
+    cycle = ",".join("{" + method_style(n) + "}" for n in names)  # critdd puts each option value in braces
+    tex = diagrams.to_str(as_document=True, axis_options={
+        "cycle list": cycle, "width": "11cm", "height": "4.6cm", "xtick": ",".join(map(str, range(1, len(names) + 1))),
+        "xlabel": "Average rank", "xlabel near ticks": "true", "xlabel style": "yshift=-2pt",
+        "tick label style": "font=\\small", "legend style": "draw=none,fill=none,at={(1.03,.5)},anchor=west,"
+        "font=\\small,row sep=.1em,/tikz/every odd column/.append style={column sep=.3em}",
+    }, preamble="\\pdftrailerid{}")
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(os.path.join(tmp, "cd.tex"), "w") as f:
+            f.write(tex)
+        env = dict(os.environ, SOURCE_DATE_EPOCH="0", FORCE_SOURCE_DATE="1")
+        run = subprocess.run(["pdflatex", "-interaction=nonstopmode", "-halt-on-error", "cd.tex"], cwd=tmp, env=env,
+                             capture_output=True, text=True)
+        if run.returncode:
+            raise RuntimeError(f"pdflatex failed for {path}:\n{run.stdout[-3000:]}")
+        shutil.copyfile(os.path.join(tmp, "cd.pdf"), path + ".pdf")
+        subprocess.run(["pdftoppm", "-png", "-r", "200", "-singlefile", os.path.join(tmp, "cd.pdf"), path], check=True)
+
+
 # --------------------------------------------------------------------------------------------- tables
 def fmt_value(column, v, unit=None):
     """Formats a mean or a standard deviation. For memory, unit is "K" or "M" (the unit of the mean)."""
@@ -220,6 +279,7 @@ def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_pref
     methods = [m for m in method_order if m in set(means["config"])]
     out = {}
     avg_rank_rows = []
+    cd_rows = []  # (table, higher is better, groups, label) of each measure, for the 2-D CD diagram
     for column, label, higher, short in metrics(memory):
         table = means.pivot(index="dataset", columns="config", values=column)[methods].dropna()
         ranks = rank_matrix(table.values, higher)
@@ -234,9 +294,9 @@ def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_pref
         for m, r in sorted(zip(methods, avg), key=lambda t: t[1]):
             print(f"    {m:24s} {r:.2f}")
         if cd:
-            p_text = "p<1e-16" if p < 1e-16 else f"p={p:.2g}"
-            cd_diagram(avg, methods, posthoc, alpha, f"{label} (Friedman {p_text})",
-                       os.path.join(EXP_DIR, "paper", "figures", f"cd_{name}_{short}"))
+            order = np.argsort(avg, kind="stable")
+            groups = nonsignificant_groups([methods[i] for i in order], posthoc, alpha)
+            cd_rows.append((table, higher, [order[s:e + 1] for s, e in groups], label))
         sd_table = sds.pivot(index="dataset", columns="config", values=column).reindex(index=table.index, columns=methods)
         latex_table(table, sd_table, ranks, methods, column, f"tab:{name}-{short}",
                     f"{caption_prefix}{label} per dataset: mean $\\pm$ standard deviation over three seeds "
@@ -244,6 +304,9 @@ def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_pref
                     f"{'; KB unless marked M for MB' if short == 'memory' else '; seconds' if short == 'time' else ''}).",
                     os.path.join(EXP_DIR, "paper", "tables", f"{name}_{short}.tex"), higher)
         out[short] = (table, ranks, avg, p, posthoc)
+    if cd:
+        tables, highers, groups, labels = zip(*cd_rows)
+        cd_diagram_2d(tables, highers, groups, methods, labels, os.path.join(EXP_DIR, "paper", "figures", f"cd_{name}"))
     avg_df = pd.DataFrame(avg_rank_rows, columns=["measure"] + methods + ["friedman_p"])
     avg_df.to_csv(os.path.join(summary_dir, f"{name}_avg_ranks.csv"), index=False)
     # LaTeX table of the average ranks

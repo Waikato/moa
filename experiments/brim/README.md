@@ -33,7 +33,7 @@ before the class was renamed from `PLASTICRegressor`.
 | `scripts/run_trace.sh` | Motivating experiment (initial attempt vs. QO vs. BRIM vs. FIMT-DD on FriedmanGra) |
 | `configs/main_methods.tsv`, `configs/ablation_variants.tsv` | Methods: `name<TAB>MOA learner CLI` |
 | `configs/main_datasets.txt`, `configs/tuning_datasets.txt`, `configs/ablation_datasets.txt` | Datasets (ARFF names without extension) |
-| `analysis/analyze.py` | Ranks, Friedman and Shaffer tests, CD diagrams, LaTeX tables |
+| `analysis/analyze.py` | Ranks, Friedman and Shaffer tests, 2-D CD diagrams (critdd; one row per measure), LaTeX tables |
 | `analysis/plot_trace.py` | Figure of the motivating experiment (`paper/figures/trace.pdf`) |
 | `analysis/plot_hyperparams.py` | Figures of the hyperparameter grid of BRIM (`paper/figures/hyper_{tradeoff,sensitivity}.pdf`): ranks of all configurations with the Pareto front, and one hyperparameter changed at a time from the selected configuration |
 | `analysis/check_paper_tables.py` | Checks that `paper/brim_paper.tex` contains every generated table it uses, as generated |
@@ -47,8 +47,10 @@ before the class was renamed from `PLASTICRegressor`.
   Maven repository, as the build runs offline: `mvn -o`).
 - The SizeOf agent `sizeofag-1.1.0.jar` (also in `~/.m2/repository/com/github/fracpete/sizeofag/1.1.0/`).
   On recent JDKs the agent needs the `--add-opens` options of `scripts/env.sh`; without them it silently undercounts.
-- Python 3 with numpy, scipy, pandas and matplotlib.
-- pdflatex and bibtex for the paper.
+- Python 3 with numpy, scipy, pandas, matplotlib and critdd (`pip install critdd`; 2-D CD diagrams), and `pdftoppm`
+  (poppler) for their PNG versions.
+- pdflatex and bibtex for the paper, and the LaTeX packages pgfplots and standalone for the CD diagrams
+  (`sudo tlmgr install pgfplots standalone` on a basic TeX Live).
 - The datasets: the 16 ARFF files of the `RDatasets` folder (see `configs/main_datasets.txt`), described in
   Gunasekara et al., *Gradient boosted bagging for evolving data stream regression*, Data Mining and Knowledge Discovery
   39:65 (2025), https://doi.org/10.1007/s10618-025-01147-x.
@@ -137,7 +139,9 @@ java "${JVM_OPTS[@]}" -cp "$(classpath)" PrequentialBenchmark "$DATA_DIR/hyperA.
 The analysis uses the mean over the seeds of `adj_r2` (higher is better), the memory (`mem_final_bytes` for the main
 experiments and `mem_peak_bytes` for the ablation) and `learner_wall_s` (lower is
 better), ranks the methods on each dataset, and applies the Friedman test (Iman-Davenport) and Shaffer's static post-hoc
-procedure for all pairwise comparisons (α = 0.05). CD diagrams link the methods that are not significantly different.
+procedure for all pairwise comparisons (α = 0.05). CD diagrams link the methods that are not significantly different;
+the main and ensemble experiments have one 2-D diagram each (critdd's `Diagrams`, one row per measure), drawn with the
+Shaffer groups instead of critdd's own Wilcoxon-Holm tests.
 
 Wall times depend on the machine and its load; each run uses its own JVM and the runs of an experiment are sequential.
 The results in `results/raw/` were produced on an Apple M5 Pro (15 cores, 24 GB RAM, macOS), 29 Oct to 1 Nov 2026: the
@@ -186,7 +190,7 @@ The ensemble experiments are much more expensive than the others (SGBR trains 10
 
 `scripts/run_all_ensembles.sh` runs tuning, selection and the ensembles unattended (e.g., in tmux), with
 `TUNING_PARALLEL` and `MAIN_PARALLEL` jobs and `PYTHON` for the selection. Then `python3 analysis/analyze.py --only
-ensemble` writes `paper/tables/ensemble_*.tex` and `paper/figures/cd_ensemble_*`.
+ensemble` writes `paper/tables/ensemble_*.tex` and `paper/figures/cd_ensemble_{oza,sgbr}.pdf`.
 
 Ablation (`configs/ablation_variants.tsv`), the selected BRIM with one component removed (an option of the variant
 replaces the tuned one, e.g., `-k 0`):
