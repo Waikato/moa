@@ -53,6 +53,7 @@ public class MultiTargetArffLoaderTest {
 		assertEquals(5,instancesRegression.arff.range.getEnd());
 	}
 	
+	@Test
 	public void testClassRegression(){
 		assertEquals(3,instancesRegression.arff.instanceInformation.numOutputAttributes());
 		assertTrue(instancesRegression.arff.instanceInformation.outputAttribute(0).name.equals("R1"));
@@ -165,6 +166,7 @@ public class MultiTargetArffLoaderTest {
 		assertEquals(1,instancesClassification.arff.range.getEnd());
 	}
 	
+	@Test
 	public void testClassClassification(){
 		assertEquals(2,instancesClassification.arff.instanceInformation.numOutputAttributes());
 		assertTrue(instancesClassification.arff.instanceInformation.outputAttribute(0).name.equals("C1"));
