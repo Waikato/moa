@@ -359,8 +359,8 @@ def main():
     ensemble_config = os.path.join(EXP_DIR, "configs", "ensemble_methods.tsv")
     if "ensemble" in args.only and os.path.exists(ensemble_config):
         ensemble_methods = [l.split("\t")[0] for l in open(ensemble_config) if l.strip() and not l.startswith("#")]
-        # OzaBag and SGBR are compared separately, each on all datasets: a run stopped at the time limit (SGBR-FIMTDD on
-        # SUP3A and SUP3G) ranks last on its dataset in every measure
+        # OzaBag and SGBR are compared separately, each on all datasets: a run stopped at the time limit would rank last on
+        # its dataset in every measure (none is left: SGBR-FIMTDD on SUP3A and SUP3G was rerun without a limit)
         for key, label in [("oza", "OzaBag"), ("sgbr", "SGBR")]:
             analyze(f"ensemble_{key}", os.path.join(EXP_DIR, "results", "raw", "ensemble.csv"), args.alpha, True,
                     [m for m in ensemble_methods if m.startswith(label + "-")], FINAL_MEMORY, f"{label} ensembles: ",

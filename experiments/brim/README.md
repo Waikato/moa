@@ -188,8 +188,18 @@ The ensemble experiments are much more expensive than the others (SGBR trains 10
 `scripts/run_all_ensembles.sh` runs tuning, selection and the ensembles unattended (e.g., in tmux), with
 `TUNING_PARALLEL` and `MAIN_PARALLEL` jobs and `PYTHON` for the selection. Then `python3 analysis/analyze.py --only
 ensemble` writes `paper/tables/ensemble_*.tex` and `paper/figures/cd_ensemble_{oza,sgbr}.pdf`. OzaBag and SGBR
-are each analyzed on all 16 datasets: a run stopped at the time limit (SGBR-FIMTDD on SUP3A and SUP3G, all seeds) ranks
-last on its dataset in every measure and is shown as t/o in the per-dataset tables.
+are each analyzed on all 16 datasets; a run stopped at the time limit would rank last on its dataset in every measure and
+be shown as t/o in the per-dataset tables.
+
+SGBR-FIMTDD on SUP3A and SUP3G (all seeds) reached the 3-hour limit in the final runs, not while learning but in the
+end-of-stream memory measurement: its models need 16 to 17 GB, and the SizeOf agent first walks the whole model for
+hours before its set of visited objects fills and the runner measures the model in parts (as for SGBT-default, see
+[SGBT.md](SGBT.md)). These 6 runs were repeated on 6 Dec without a time limit, 3 at a time (`FINAL_TIME_LIMIT=0 PARALLEL=3
+METHODS=<SGBR-FIMTDD only> DATASETS=<SUP3A or SUP3G> OUT=results/raw/sgbr_fimtdd_rerun.csv scripts/run_ensemble.sh`):
+SUP3A on lyon (`/data/home/nuwgun/brim_sgbr_fimtdd_rerun`), SUP3G on marseille
+(`/data2/home/nuwgun/brim_sgbr_fimtdd_rerun`). Each learned in 1,087–1,110 s, and the whole run took about 9 hours. Their
+6 rows replace the empty ones in `results/raw/ensemble.csv`; the separate `sgbr_fimtdd_rerun.csv` and the per-run parts
+are kept on the servers only.
 
 Ablation (`configs/ablation_variants.tsv`), the selected BRIM with one component removed (an option of the variant
 replaces the tuned one, e.g., `-k 0`):
