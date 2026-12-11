@@ -25,6 +25,6 @@ for jar in $JARS; do echo -n "$REMOTE/lib/$(basename "$jar"):"; done | sed 's/:$
 
 "${RSYNC[@]}" --delete "$MOA_MODULE/target/classes/" "$HOST:$REMOTE/moa/target/classes/"
 "${RSYNC[@]}" "$BUILD_DIR/classes/" "$HOST:$REMOTE/experiments/brim/build/classes/"
-"${RSYNC[@]}" --exclude __pycache__ scripts src configs analysis README.md "$HOST:$REMOTE/experiments/brim/"
+"${RSYNC[@]}" --exclude __pycache__ scripts src configs analysis README.md SGBT.md "$HOST:$REMOTE/experiments/brim/"
 "${RSYNC[@]}" -R "$@" "$HOST:$REMOTE/experiments/brim/"
 echo "Deployed to $HOST:$REMOTE (SizeOf agent: $REMOTE/lib/$(basename "$SIZEOF_AGENT"))"

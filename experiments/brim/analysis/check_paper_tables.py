@@ -12,11 +12,7 @@ import os
 import sys
 
 EXP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NOT_INLINED = {
-    "sgbt_final.tex": "replaced by sgbt_final_{accuracy,memory,time}.tex in the appendix",
-    "sgbt_tuning.tex": "reformatted by hand into the top of Table tab:sgbt-tuning (same numbers)",
-    "sgbt_tuning_old.tex": "not used (an earlier tuning)",
-}
+NOT_INLINED = {}  # tables of paper/tables/ the paper does not use as generated: file name -> reason
 
 
 def main():
