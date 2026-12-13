@@ -1,7 +1,7 @@
 # SGBT classification experiment
 
-This experiment is no longer in the paper: classification was removed from `paper/brim_paper.tex` in the paper
-repository's commit 92ee22d ("Remove classification"). Its code, configs and results stay in this repository and share
+This experiment is no longer in the paper: classification was removed from the paper (then `paper/brim_paper.tex`, now
+`paper/brim_kdd.tex`) in the paper repository's commit 92ee22d ("Remove classification"). Its code, configs and results stay in this repository and share
 the build, the deployment and the [run settings](README.md#run-settings) of the regression experiments
 ([README.md](README.md)); its runner is `src/PrequentialClassificationBenchmark.java`. `select_sgbt.py` and
 `analyze_sgbt.py` still write their tables and CD diagrams into `paper/tables/` and `paper/figures/`, which the paper

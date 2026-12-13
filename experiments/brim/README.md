@@ -1,7 +1,7 @@
 # BRIM experiments
 
 Experiments of the paper *BRIM: Memory-Budgeted, Fast and Plastic Model Trees for Data Stream Regression*
-(`paper/brim_paper.tex`). BRIM (Budgeted Restructuring Incremental Model tree) is implemented in MOA as
+(`paper/brim_kdd.tex`, formatted for the KDD 2027 Research Track). BRIM (Budgeted Restructuring Incremental Model tree) is implemented in MOA as
 `moa.classifiers.trees.BRIMRegressor` (module `moa/` of this repository, classes in
 `moa/src/main/java/moa/classifiers/trees/BRIMRegressor.java` and `.../trees/brim_util/`). BRIM grew out of the initial
 attempt to adapt the PLASTIC classifier to regression (variance reduction and E-BST observers), described in Section 3 of
@@ -36,10 +36,11 @@ before the class was renamed from `PLASTICRegressor`.
 | `analysis/plot_trace.py` | Figure of the motivating experiment (`paper/figures/trace.pdf`) |
 | `analysis/plot_ablation.py` | Figure of the ablation study (`paper/figures/ablation_ranks.pdf`): average ranks of the variants in adjusted R², peak memory and wall time, with the variants that differ significantly from BRIM (Shaffer) starred; run after `analyze.py` |
 | `analysis/plot_hyperparams.py` | Figures of the hyperparameter grid of BRIM (`paper/figures/hyper_{tradeoff,sensitivity}.pdf`): ranks of all configurations with the Pareto front, and one hyperparameter changed at a time from the selected configuration |
-| `analysis/check_paper_tables.py` | Checks that `paper/brim_paper.tex` contains every generated table it uses, as generated |
+| `analysis/check_paper_tables.py` | Checks that `paper/brim_kdd.tex` contains every generated table it uses, as generated |
 | `results/raw/*.csv` | One line per run (see below) |
 | `results/summary/*.csv` | Means and standard deviations over seeds, ranks, average ranks, Shaffer adjusted p-values, tuning rankings |
-| `paper/` | The paper's Overleaf project (a git submodule): `brim_paper.tex`, generated figures (`figures/`) and tables (`tables/`) |
+| `paper/` | The paper's Overleaf project (a git submodule): `brim_kdd.tex` with the ACM class `acmart.cls` and
+`ACM-Reference-Format.bst`, generated figures (`figures/`) and tables (`tables/`) |
 
 ## Requirements
 
@@ -50,7 +51,9 @@ before the class was renamed from `PLASTICRegressor`.
 - Python 3 with numpy, scipy, pandas, matplotlib and critdd (`pip install critdd`; 2-D CD diagrams), and `pdftoppm`
   (poppler) for their PNG versions.
 - pdflatex and bibtex for the paper, and the LaTeX packages pgfplots and standalone for the CD diagrams
-  (`sudo tlmgr install pgfplots standalone` on a basic TeX Live).
+  (`sudo tlmgr install pgfplots standalone` on a basic TeX Live). The ACM class of the paper also needs, on a basic
+  TeX Live, `sudo tlmgr install libertine inconsolata totpages environ trimspaces hyperxmp ncctools comment
+  draftwatermark preprint`.
 - The datasets: the 16 ARFF files of the `RDatasets` folder (see `configs/main_datasets.txt`), described in
   Gunasekara et al., *Gradient boosted bagging for evolving data stream regression*, Data Mining and Knowledge Discovery
   39:65 (2025), https://doi.org/10.1007/s10618-025-01147-x.
@@ -99,20 +102,23 @@ python3 analysis/plot_hyperparams.py   # BRIM grid: trade-off and sensitivity fi
 git status --short . && git -C paper status --short
 python3 analysis/check_paper_tables.py
 
-# 4. Build the PDF outside the paper repository (build/ is ignored) -> build/paper/brim_paper.pdf
+# 4. Build the PDF outside the paper repository (build/ is ignored) -> build/paper/brim_kdd.pdf
 rm -rf build/paper && mkdir -p build/paper
-cp -R paper/brim_paper.tex paper/refs.bib paper/figures build/paper/
+cp -R paper/brim_kdd.tex paper/refs.bib paper/acmart.cls paper/ACM-Reference-Format.bst paper/figures build/paper/
 cd build/paper
-pdflatex brim_paper && bibtex brim_paper && pdflatex brim_paper && pdflatex brim_paper
+pdflatex brim_kdd && bibtex brim_kdd && pdflatex brim_kdd && pdflatex brim_kdd
 ```
 
 The scripts write `results/summary/*.csv`, `paper/tables/*.tex` and `paper/figures/*.pdf|png`; their console output
 gives the numbers quoted in the text (e.g., Wilcoxon tests and geometric-mean ratios). The selection and analysis are
 deterministic and the figure PDFs carry no creation date, so on unchanged raw results step 3 shows no change.
-`paper/brim_paper.tex` is a single file with the tables inlined (no `\input`), as Overleaf uses it: when a table
+`paper/brim_kdd.tex` is a single file with the tables inlined (no `\input`), as Overleaf uses it: when a table
 changes, `check_paper_tables.py` names it (exit code 1), and the new `paper/tables/<name>.tex` has to be copied over
-the old one in `brim_paper.tex` by hand, together with any number quoted in the text. In the LaTeX log, the only
-warnings are LaTeX's notes that the appendix tables placed with `[h]` became `[ht]`.
+the old one in `brim_kdd.tex` by hand, together with any number quoted in the text. The main text must end within
+8 pages (KDD's limit; references and appendix are not counted). In the LaTeX log, the expected warnings are acmart's
+notes that the figures have no `\Description` (alt text, needed only for the camera-ready), the missing italic of the
+typewriter font in the pseudo-code comments and one overfull `\vbox` of 1.6pt on an appendix float page; bibtex warns
+about entries without publisher or address.
 
 `run.sh` skips the runs that are already in the output file, so an interrupted experiment can be resumed with the same
 command. Delete the CSV file to start from scratch. A single run can be reproduced with, e.g.,
