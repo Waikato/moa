@@ -1,0 +1,13 @@
+# name<TAB>MOA learner CLI for the windowed runs (scripts/run_windowed.sh, analysis/drift_recovery.py): the tuned
+# baselines and BRIM of configs/main_methods.tsv, and the variants of configs/ablation_variants.tsv that change how
+# BRIM revises its splits or reacts to drift
+FIMTDD	trees.FIMTDD -g 200 -c 0.01 -e
+ORTO	trees.ORTO -g 500 -e -o average
+AMRules	rules.AMRulesRegressor -g 200 -L moa.classifiers.rules.multilabel.functions.AdaptiveMultiTargetRegressor
+SGT	trees.StochasticGradientTree -G 50 -C 0.01 -W 100
+BRIM	trees.BRIMRegressor -g 500 -c 0.01 -R 200 -k 5 -q 0.125 -D 20 -B 3 -V
+no-drift-detection	trees.BRIMRegressor -g 500 -c 0.01 -R 200 -k 5 -q 0.125 -D 20 -B 3 -V -u
+no-guarded-replacement	trees.BRIMRegressor -g 500 -c 0.01 -R 200 -k 5 -q 0.125 -D 20 -B 3 -V -I
+no-drift-reevaluation	trees.BRIMRegressor -g 500 -c 0.01 -R 200 -k 5 -q 0.125 -D 20 -B 3
+no-restructuring	trees.BRIMRegressor -g 500 -c 0.01 -R 200 -k 5 -q 0.125 -D 20 -B 1 -V
+no-reevaluation	trees.BRIMRegressor -g 500 -c 0.01 -R 2000000000 -k 5 -q 0.125 -D 20 -B 3

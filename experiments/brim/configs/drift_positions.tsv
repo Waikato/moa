@@ -1,0 +1,17 @@
+# dataset<TAB>type<TAB>drifts as start-end instance ranges (start = end for an abrupt drift), comma-separated
+# FriedmanGra/Gsg/Lea: from the River generator settings in the ARFF headers and River's FriedmanDrift code: gra
+# switches abruptly at 35K and back at 75K; gsg mixes old and new concept 50:50 during the 2,000 instances that start
+# at 35K and 75K (to a third concept at 75K); lea starts local drifts at 25K and expands their regions at 50K and 75K.
+# SUP3A/SUP3G/SUP2I: from the generation protocol of Sun et al. (arXiv:2502.07213; four 50K concepts, 10K gradual
+# windows around the boundaries; 100K instances in five 20K sectors, the 2nd and 4th drifting), confirmed by the jumps
+# of the per-window attribute means.
+# hyperA: abrupt drifts at 125K, 250K and 375K with a window of change of one instance (Gunasekara et al., Data Min.
+# Knowl. Discov. 39:65, 2025); they do not show in the attribute means, but every method's error jumps in the first 100
+# instances after each position, where BRIM's ADWIN also fires.
+FriedmanGra	abrupt	35000-35000,75000-75000
+FriedmanGsg	gradual	35000-37000,75000-77000
+FriedmanLea	abrupt	25000-25000,50000-50000,75000-75000
+SUP3A	abrupt	50000-50000,100000-100000,150000-150000
+SUP3G	gradual	45000-55000,95000-105000,145000-155000
+SUP2I	incremental	20000-40000,60000-80000
+hyperA	abrupt	125000-125000,250000-250000,375000-375000

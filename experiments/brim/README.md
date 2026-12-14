@@ -14,6 +14,7 @@ before the class was renamed from `PLASTICRegressor`.
 |---|---|
 | `src/PrequentialBenchmark.java` | Prequential runner: accuracy, learner wall time and memory (SizeOf agent) of one run |
 | `src/TraceBenchmark.java` | Traces memory and cumulative wall time along the stream (motivating experiment) |
+| `src/WindowedBenchmark.java` | Prequential runner that writes the errors of consecutive windows of 100 instances (and BRIM's drift counters) to a gzipped CSV, for the analysis of the accuracy after drifts; its windows add up to the final MAE and RMSE of `PrequentialBenchmark` |
 | `scripts/env.sh` | Paths and JVM options (override with environment variables) |
 | `scripts/build.sh` | Compiles MOA and the runners, writes `build/cp.txt` |
 | `scripts/deploy.sh` | Copies MOA, its dependencies, the runners, scripts, configs and the given datasets to a server |
@@ -30,14 +31,19 @@ before the class was renamed from `PLASTICRegressor`.
 | `scripts/run_ensemble.sh` | Ensemble experiments (BRIM as a base learner) on the 16 streams |
 | `SGBT.md` | SGBT classification experiment (BRIM as the base learner of SGBT; not in the paper): its runner, scripts, configs, results and run notes |
 | `scripts/run_trace.sh` | Motivating experiment (initial attempt vs. QO vs. BRIM vs. FIMT-DD on FriedmanGra) |
+| `scripts/run_windowed.sh` | Windowed runs of `configs/windowed_methods.tsv` (the tuned baselines, BRIM and its drift- and plasticity-related ablation variants) on the 16 streams, seeds 1–3, `PARALLEL` at a time (bash ≥ 4.3), one file per run in `results/raw/windowed/`; resumable |
+| `configs/windowed_methods.tsv`, `configs/drift_positions.tsv` | Methods of the windowed runs; documented drift positions of FriedmanGra/Gsg/Lea (generator settings in the ARFF headers) and SUP2I/3A/3G (generation protocol of Sun et al., confirmed by the jumps of the attribute means) and hyperA (125K, 250K and 375K, from Gunasekara et al. 2025, confirmed by the error of every method) |
+| `analysis/drift_recovery.py` | Accuracy after drifts (R² over the 2,000 and 10,000 instances after each drift, 18 drifts on 7 streams), worst windows (16 streams) and BRIM's detection delays, with ranks and Wilcoxon–Holm tests (`results/summary/drift_recovery_*.csv`, `paper/figures/drift_recovery.pdf`) |
 | `configs/main_methods.tsv`, `configs/ablation_variants.tsv` | Methods: `name<TAB>MOA learner CLI` |
 | `configs/main_datasets.txt`, `configs/tuning_datasets.txt`, `configs/ablation_datasets.txt` | Datasets (ARFF names without extension) |
 | `analysis/analyze.py` | Ranks, Friedman and Shaffer tests, 2-D CD diagrams (critdd; one row per measure), LaTeX tables |
 | `analysis/plot_trace.py` | Figure of the motivating experiment (`paper/figures/trace.pdf`) |
-| `analysis/plot_ablation.py` | Figure of the ablation study (`paper/figures/ablation_ranks.pdf`): average ranks of the variants in adjusted R², peak memory and wall time, with the variants that differ significantly from BRIM (Shaffer) starred; run after `analyze.py` |
+| `analysis/robustness.py` | Robustness of the main comparison, from the raw results only: held-out streams, leave-one-stream-out selection, equal tuning budget, untuned BRIM, Wilcoxon–Holm tests of BRIM against each baseline (log ratios for memory and time) and of the ablation variants against BRIM, ranks by RMSE and MAE (`paper/tables/robustness_{summary,heldout,pairwise}.tex`, `results/summary/robustness_*.csv`) |
+| `analysis/plot_ablation.py` | Figure of the ablation study (`paper/figures/ablation_ranks.pdf`): average ranks of the variants in adjusted R², peak memory and wall time, with the variants that differ significantly from BRIM starred (Wilcoxon–Holm, from `robustness.py`; `--test shaffer` for Shaffer's test); run after `analyze.py` and `robustness.py` |
 | `analysis/plot_hyperparams.py` | Figures of the hyperparameter grid of BRIM (`paper/figures/hyper_{tradeoff,sensitivity}.pdf`): ranks of all configurations with the Pareto front, and one hyperparameter changed at a time from the selected configuration |
 | `analysis/check_paper_tables.py` | Checks that `paper/brim_kdd.tex` contains every generated table it uses, as generated |
 | `results/raw/*.csv` | One line per run (see below) |
+| `results/raw/main_default_brim.csv` | BRIM's default configuration (`-g 200 -c 1e-7 -R 200 -k 5 -q 0.25 -D 20 -B 5 -V`) on the 16 streams, seeds 1–3, for the untuned comparison of `robustness.py`; run on the Apple M5 Pro (OpenJDK 26.0.1) without memory measurement (`MEMORY_SAMPLES=0`), so only its accuracy is used; its adjusted R² on the tuning streams equals that of the tuning runs of the same configuration |
 | `results/summary/*.csv` | Means and standard deviations over seeds, ranks, average ranks, Shaffer adjusted p-values, tuning rankings |
 | `paper/` | The paper's Overleaf project (a git submodule): `brim_kdd.tex` with the ACM class `acmart.cls` and
 `ACM-Reference-Format.bst`, generated figures (`figures/`) and tables (`tables/`) |
@@ -70,6 +76,7 @@ python3 analysis/select_baselines.py   # writes configs/main_methods.tsv with th
 scripts/run_main.sh        # 16 datasets x 10 methods x 3 seeds -> results/raw/main.csv
 scripts/run_ablation.sh    # 11 datasets x 12 variants x 3 seeds -> results/raw/ablation.csv
 scripts/run_trace.sh       # motivating experiment -> results/raw/trace.csv (about 3 minutes)
+PARALLEL=8 scripts/run_windowed.sh   # windowed runs for the analysis after drifts -> results/raw/windowed/ (on a server)
 scripts/run_ensemble_tuning.sh         # base learners inside OzaBag and SGBR -> results/raw/ensemble_tuning/ (see below)
 python3 analysis/select_ensembles.py   # writes configs/ensemble_methods.tsv
 scripts/run_ensemble.sh    # 16 datasets x 10 ensembles (5 OzaBag, 5 SGBR) x 3 seeds -> results/raw/ensemble.csv (see below)
@@ -94,8 +101,10 @@ python3 analysis/select_ensembles.py   # results/raw/ensemble_tuning/ -> configs
 
 # 2. Results: per-dataset tables, average ranks, Friedman and Shaffer tests, CD diagrams, figures
 python3 analysis/analyze.py            # main, ablation, OzaBag and SGBR ensembles (results/raw/{main,ablation,ensemble}.csv)
+python3 analysis/robustness.py         # held-out, LOSO, equal tuning budget, untuned BRIM, Wilcoxon-Holm tests (about a minute)
+python3 analysis/drift_recovery.py     # accuracy after drifts and worst windows (results/raw/windowed/)
 python3 analysis/plot_trace.py         # motivating experiment (results/raw/trace.csv)
-python3 analysis/plot_ablation.py      # ablation: average ranks per measure (results/summary/ablation_*.csv)
+python3 analysis/plot_ablation.py      # ablation: average ranks per measure, stars from robustness.py's Wilcoxon-Holm tests
 python3 analysis/plot_hyperparams.py   # BRIM grid: trade-off and sensitivity figures (results/raw/tuning/)
 
 # 3. Check: nothing changed unless the raw results did; the paper uses the current tables

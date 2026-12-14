@@ -12,3 +12,5 @@ CDatasets/
 CDatasets_tuning/
 # Per-run parts of the SGBT tuning (about 17,700 files); git keeps their merge, results/raw/sgbt_tuning.csv
 results/raw/sgbt_tuning/
+# Completion marker written by scripts/run_windowed.sh
+results/raw/windowed/DONE
