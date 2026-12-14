@@ -180,34 +180,60 @@ class ShafferDiagrams(Diagrams):
                               self.diagram_names, **kwargs)
 
 
+def method_family(name):
+    """Family of a method (an ensemble's prefix aside): "baseline", "BRIM" or "BRIM-fast"."""
+    base = name.split("-", 1)[1] if name.startswith(("OzaBag-", "SGBR-")) else name
+    return "BRIM-fast" if base.startswith("BRIM-fast") else "BRIM" if base.startswith("BRIM") else "baseline"
+
+
 def method_style(name):
     """pgfplots style of a method: the color gives the family (baselines in gray, each with its own mark), the mark
     gives the memory budget of a BRIM variant (none, 1 MB, 100 KB) or the variant without re-evaluation (noV)."""
     base = name.split("-", 1)[1] if name.startswith(("OzaBag-", "SGBR-")) else name
-    if not base.startswith("BRIM"):
+    if method_family(name) == "baseline":
         return {"FIMTDD": "black, mark=o", "ORTO": "black!55, mark=square",
                 "AMRules": "black!55, mark=triangle", "SGT": "black!55, mark=diamond"}.get(base, "black, mark=o")
-    color = "orange!85!black" if base.startswith("BRIM-fast") else "blue!75!black"
+    color = "orange!85!black" if method_family(name) == "BRIM-fast" else "blue!75!black"
     mark = ("mark=square*" if base.endswith("-1MB") else "mark=triangle*" if base.endswith("-100KB")
             else "mark=diamond*" if base.endswith("-noV") else "mark=*")
     return f"{color}, {mark}, mark options={{fill={color}}}"
 
 
-def cd_diagram_2d(tables, highers, groups, names, diagram_names, path):
+def cd_diagram_2d(tables, highers, groups, names, diagram_names, path, single_column=False):
     """One 2-D CD diagram (critdd) of all the measures; groups[i] are the index arrays of the methods that are not
     significantly different in measure i. Written as PDF (pdflatex, with fixed dates so that reruns give identical
-    files) and PNG."""
+    files) and PNG. With single_column, the diagram fits one column of the paper: the legend goes below the axis, with
+    one legend column per family of methods (names must list each family contiguously)."""
     Xs = [-t.values if higher else t.values for t, higher in zip(tables, highers)]  # all as minimization
     diagrams = ShafferDiagrams(Xs, groups, diagram_names=diagram_names, treatment_names=names, maximize_outcome=False)
     for d, t, higher in zip(diagrams.diagrams, tables, highers):  # same ranks as rank_matrix
         assert np.allclose(d.average_ranks, rank_matrix(t.values, higher).mean(axis=0))
     cycle = ",".join("{" + method_style(n) + "}" for n in names)  # critdd puts each option value in braces
-    tex = diagrams.to_str(as_document=True, axis_options={
-        "cycle list": cycle, "width": "11cm", "height": "4.6cm", "xtick": ",".join(map(str, range(1, len(names) + 1))),
-        "xlabel": "Average rank", "xlabel near ticks": "true", "xlabel style": "yshift=-2pt",
-        "tick label style": "font=\\small", "legend style": "draw=none,fill=none,at={(1.03,.5)},anchor=west,"
-        "font=\\small,row sep=.1em,/tikz/every odd column/.append style={column sep=.3em}",
-    }, preamble="\\pdftrailerid{}")
+    axis_options = {"cycle list": cycle, "xtick": ",".join(map(str, range(1, len(names) + 1))),
+                    "xlabel": "Average rank", "xlabel near ticks": "true", "xlabel style": "yshift=-2pt"}
+    families = [method_family(n) for n in names]
+    rows = max(families.count(f) for f in families)  # legend rows in a single column: the largest family
+    if single_column:
+        assert all(f not in families[:i] or families[i - 1] == f for i, f in enumerate(families)), names
+        axis_options |= {"scale only axis": "true", "width": "6.1cm", "height": "3.2cm",
+                         "tick label style": "font=\\footnotesize", "label style": "font=\\footnotesize",
+                         "transpose legend": "true", "legend columns": str(rows),
+                         "legend style": "draw=none,fill=none,at={(1,-.04)},anchor=north east,font=\\footnotesize,"
+                         "row sep=0pt,/tikz/every odd column/.append style={column sep=.3em},"
+                         "/tikz/every even column/.append style={column sep=1em}"}
+    else:
+        axis_options |= {"width": "11cm", "height": "4.6cm", "tick label style": "font=\\small",
+                         "legend style": "draw=none,fill=none,at={(1.03,.5)},anchor=west,"
+                         "font=\\small,row sep=.1em,/tikz/every odd column/.append style={column sep=.3em}"}
+    tex = diagrams.to_str(as_document=True, axis_options=axis_options, preamble="\\pdftrailerid{}")
+    if single_column:  # pad each family's legend column with empty entries, and trim the page margin
+        for i, n in enumerate(names):
+            if i + 1 == len(names) or families[i + 1] != families[i]:
+                entry = "\\addlegendentry{" + n + "}"
+                assert tex.count(entry) == 1, n
+                tex = tex.replace(entry, entry + "\n\\addlegendimage{empty legend}\\addlegendentry{}"
+                                  * (rows - families.count(families[i])))
+        tex = tex.replace("margin=.1in", "margin=1pt")
     with tempfile.TemporaryDirectory() as tmp:
         with open(os.path.join(tmp, "cd.tex"), "w") as f:
             f.write(tex)
@@ -269,10 +295,12 @@ def latex_table(means, sds, ranks, methods, column, label, caption, path, best_h
         f.write("\n".join(lines) + "\n")
 
 
-def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_prefix="", timeouts_last=False):
+def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_prefix="", timeouts_last=False,
+            cd_single_column=False):
     """Analyzes one experiment. Without timeouts_last, only the datasets on which all methods have a result are compared;
     with it, all datasets are, and a method that has no result on a dataset (a run with the measure missing, i.e., stopped
-    at the time limit, with any seed) ranks last there in every measure (shown as t/o in the tables)."""
+    at the time limit, with any seed) ranks last there in every measure (shown as t/o in the tables). With
+    cd_single_column, the CD diagram fits one column of the paper."""
     if not os.path.exists(csv):
         print(f"[{name}] {csv} not found, skipped")
         return None
@@ -320,7 +348,8 @@ def analyze(name, csv, alpha, cd, method_order, memory=PEAK_MEMORY, caption_pref
         out[short] = (table, ranks, avg, p, posthoc)
     if cd:
         tables, highers, groups, labels = zip(*cd_rows)
-        cd_diagram_2d(tables, highers, groups, methods, labels, os.path.join(EXP_DIR, "paper", "figures", f"cd_{name}"))
+        cd_diagram_2d(tables, highers, groups, methods, labels, os.path.join(EXP_DIR, "paper", "figures", f"cd_{name}"),
+                      cd_single_column)
     avg_df = pd.DataFrame(avg_rank_rows, columns=["measure"] + methods + ["friedman_p"])
     avg_df.to_csv(os.path.join(summary_dir, f"{name}_avg_ranks.csv"), index=False)
     # LaTeX table of the average ranks
@@ -353,7 +382,7 @@ def main():
                         if l.strip() and not l.startswith("#")]
     if "main" in args.only:
         analyze("main", os.path.join(EXP_DIR, "results", "raw", "main.csv"), args.alpha, True, main_methods,
-                FINAL_MEMORY)
+                FINAL_MEMORY, cd_single_column=True)
     if "ablation" in args.only:
         analyze("ablation", os.path.join(EXP_DIR, "results", "raw", "ablation.csv"), args.alpha, False, ablation_methods)
     ensemble_config = os.path.join(EXP_DIR, "configs", "ensemble_methods.tsv")
