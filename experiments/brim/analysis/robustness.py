@@ -21,9 +21,13 @@ that do not depend on the other compared methods:
    compared methods). The ablation variants are tested against BRIM in the same way (Holm over the 11 variants).
 6. Accuracy measure: per-stream ranks by adjusted R^2, RMSE and MAE.
 7. Structural size estimate vs. the size measured with the SizeOf agent, and drift counts.
+8. BRIM as a base learner: each BRIM ensemble (OzaBag, SGBR) against the ensemble with FIMT-DD, with the same tests,
+   and whether that comparison stems from the tuning (held-out streams, LOSO selection, equal tuning budget and untuned
+   BRIM, from the tuning runs inside the ensembles, results/raw/ensemble_tuning/).
 
-Writes results/summary/robustness_*.csv and paper/tables/robustness_{summary,heldout,pairwise}.tex, and prints the
-numbers quoted in the paper. Usage: python3 analysis/robustness.py  (about a minute)
+Writes results/summary/robustness_*.csv and
+paper/tables/robustness_{summary,heldout,pairwise,ensembles,ensemble_tuning}.tex, and prints the numbers quoted in the
+paper. Usage: python3 analysis/robustness.py  (about a minute)
 """
 import glob
 import os
@@ -365,6 +369,187 @@ def main():
     with open(os.path.join(TABLES, "robustness_pairwise.tex"), "w") as f:
         f.write("\n".join(lines) + "\n")
     print("\nwrote paper/tables/robustness_{summary,heldout,pairwise}.tex and results/summary/robustness_*.csv")
+    ensembles()
+    ensemble_tuning()
+
+
+ENSEMBLES = [("OzaBag", "OzaBag, 10 trees"), ("SGBR", "SGBR, 100 trees")]
+
+
+def fmt_size(x):
+    """Memory in MB or time in s: two decimals below 10, one below 100, none above."""
+    return f"{x:.2f}" if x < 10 else f"{x:.1f}" if x < 100 else f"{x:.0f}"
+
+
+def fmt_ratio(x):
+    """Two significant digits, keeping trailing zeros (0.10, 0.097, 0.0078); one decimal from 1 on."""
+    return f"{x:.1f}" if x >= 1 else f"{x:.{max(0, 1 - int(np.floor(np.log10(x))))}f}"
+ENSEMBLE_MEMBERS = [("FIMTDD", "FIMT-DD"), ("BRIM", r"\brim"), ("BRIM-1MB", r"\brim-1MB"),
+                    ("BRIM-100KB", r"\brim-100KB"), ("BRIM-noV", r"\brim-noV")]
+
+
+def ensembles():
+    """BRIM as the base learner of OzaBag and SGBR (results/raw/ensemble.csv), for the summary table of the paper: per
+    ensemble, the average rank of adjusted R^2 among the five ensembles of its kind, the two-sided Wilcoxon signed-rank
+    test of each BRIM ensemble against the ensemble with FIMT-DD over the 16 streams (adjusted R^2, and the log ratios of
+    final memory and wall time; one baseline, so no correction), and the geometric means of memory and time with their
+    ratio to the FIMT-DD ensemble. Writes results/summary/robustness_ensembles.csv and
+    paper/tables/robustness_ensembles.tex."""
+    heading("BRIM as a base learner: each BRIM ensemble against the ensemble with FIMT-DD (Wilcoxon, 16 streams)")
+    path = os.path.join(RAW, "ensemble.csv")
+    adj, mem, tim = (means(path, c) for c in ["adj_r2", "mem_final_bytes", "learner_wall_s"])
+    rows, lines = [], [r"\begin{tabular}{lrrrrrrr}", r"\toprule",
+                       r" & Rank & \multicolumn{2}{c}{vs.\ FIMT-DD} & \multicolumn{2}{c}{Memory} & "
+                       r"\multicolumn{2}{c}{Time} \\",
+                       r"\cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(lr){7-8}",
+                       r"Base learner & $\bar R^2$ & W/L & $p$ & MB & ratio & s & ratio \\"]
+    for ens, title in ENSEMBLES:
+        cols = [f"{ens}-{m}" for m, _ in ENSEMBLE_MEMBERS]
+        base = cols[0]
+        avg = ranks(adj[cols]).mean()
+        lines += [r"\midrule", rf"\multicolumn{{8}}{{l}}{{\emph{{{title}}}}} \\"]
+        for (member, label), col in zip(ENSEMBLE_MEMBERS, cols):
+            gm, gt = geo(mem[col]) / 1e6, geo(tim[col])
+            rank = rf"\textbf{{{avg[col]:.2f}}}" if avg[col] == avg.min() else f"{avg[col]:.2f}"
+            if col == base:
+                lines.append(f"{label} & {rank} & -- & -- & {fmt_size(gm)} & -- & {fmt_size(gt)} & -- \\\\")
+                continue
+            row = dict(ensemble=ens, base_learner=member, avg_rank_adj_r2=avg[col])
+            for key, a, b in [("adj_r2", finite(adj[col]), finite(adj[base])),
+                              ("memory", np.log(mem[col].values), np.log(mem[base].values)),
+                              ("time", np.log(tim[col].values), np.log(tim[base].values))]:
+                better = a > b if key == "adj_r2" else a < b
+                worse = a < b if key == "adj_r2" else a > b
+                row |= {f"{key}_better": int(better.sum()), f"{key}_worse": int(worse.sum()),
+                        f"{key}_p": wilcoxon(a, b)}
+            row |= dict(adj_r2_mean_diff=float(np.mean(adj[col] - adj[base])), memory_geo_mb=gm, time_geo_s=gt,
+                        memory_ratio=gm / (geo(mem[base]) / 1e6), time_ratio=gt / geo(tim[base]))
+            rows.append(row)
+
+            def mark(key):  # significantly smaller/faster (*) or larger/slower (dagger) than the FIMT-DD ensemble
+                if row[f"{key}_p"] >= 0.05:
+                    return ""
+                return r"$^{\ast}$" if row[f"{key}_better"] > row[f"{key}_worse"] else r"$^{\dagger}$"
+            lines.append(f"{label} & {rank} & {row['adj_r2_better']}/{row['adj_r2_worse']} & {fmt_p(row['adj_r2_p'])} & "
+                         f"{fmt_size(gm)}{mark('memory')} & {fmt_ratio(row['memory_ratio'])} & "
+                         f"{fmt_size(gt)}{mark('time')} & {fmt_ratio(row['time_ratio'])} \\\\")
+            print(f"{col:20s} rank {avg[col]:.2f}  R2 {row['adj_r2_better']}/{row['adj_r2_worse']} "
+                  f"(mean diff {row['adj_r2_mean_diff']:+.3f}) p={row['adj_r2_p']:.4f} | memory {gm:.3g} MB, "
+                  f"x{row['memory_ratio']:.3f}, p={row['memory_p']:.2g} | time {gt:.3g} s, x{row['time_ratio']:.2f}, "
+                  f"p={row['time_p']:.2g}")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    pd.DataFrame(rows).to_csv(os.path.join(SUMMARY, "robustness_ensembles.csv"), index=False)
+    with open(os.path.join(TABLES, "robustness_ensembles.tex"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("wrote paper/tables/robustness_ensembles.tex and results/summary/robustness_ensembles.csv")
+
+
+def load_ensemble_tuning(key, streams):
+    """Adjusted R^2 (mean over the seeds) of every configuration of the base learner's grid inside an ensemble
+    (results/raw/ensemble_tuning/<key>_*.csv) on the given streams (rows), as in select_ensembles.py: a run that
+    diverged, failed or reached the time limit counts as -infinity, and so does the mean over the seeds that includes
+    it."""
+    grid = [l.split("\t")[0] for l in open(os.path.join(EXP_DIR, "configs", "ensemble_tuning", f"{key}.tsv"))
+            if l.strip() and not l.startswith("#")]
+    raw = pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(RAW, "ensemble_tuning", f"{key}_*.csv"))],
+                    ignore_index=True)
+    raw = raw[raw["dataset"].isin(streams)]
+    raw["adj_r2"] = pd.to_numeric(raw["adj_r2"], errors="coerce").fillna(-np.inf)
+    index = pd.MultiIndex.from_product([streams, grid, sorted(raw["seed"].unique())],
+                                       names=["dataset", "config", "seed"])
+    runs = raw.groupby(["dataset", "config", "seed"])["adj_r2"].mean().reindex(index).fillna(-np.inf)
+    return runs.groupby(["dataset", "config"]).mean().unstack("config").loc[streams, grid]
+
+
+def loso_values(values, subset):
+    """values: streams x configurations. For each stream, the value of the configuration of subset (column indices) with
+    the best average rank on the other streams, ties broken by the higher median: select() for a subset, vectorized."""
+    sub = values[:, subset]
+    r = stats.rankdata(-sub, axis=1, method="average")
+    out = np.empty(len(values))
+    for i in range(len(values)):
+        keep = np.arange(len(values)) != i
+        out[i] = sub[i, np.lexsort((-np.median(sub[keep], axis=0), r[keep].mean(axis=0)))[0]]
+    return out
+
+
+def ensemble_tuning():
+    """Whether the comparison of the BRIM and FIMT-DD ensembles stems from the tuning, from the existing runs only (the
+    tuning runs inside each ensemble record adjusted R^2 but not memory). As for the single trees: (1) the 6 held-out
+    streams; (2) LOSO selection on the 10 tuning streams, with the held-out streams; (3) BRIM tuned on as many
+    configurations as FIMT-DD (27, drawn at random from its grid, 2,000 draws), with LOSO selection, against the
+    LOSO-selected FIMT-DD on the tuning streams; (4) BRIM's default configuration against the LOSO-selected FIMT-DD on
+    the tuning streams (runs of the default configuration exist only there). Each BRIM ensemble is compared with the
+    FIMT-DD ensemble of its kind with the Wilcoxon signed-rank test. Writes results/summary/robustness_ensemble_tuning.csv
+    and paper/tables/robustness_ensemble_tuning.tex."""
+    heading("Ensembles: held-out streams, LOSO selection, equal tuning budget and untuned BRIM (adjusted R^2)")
+    streams = read_list("ensemble_tuning_datasets.txt")
+    held_out = [d for d in MAIN if d not in streams]
+    main_runs = means(os.path.join(RAW, "ensemble.csv"), "adj_r2")
+    draws_rng = np.random.default_rng(20261215)
+    rows = []
+    for ens, key in [("OzaBag", "oza"), ("SGBR", "sgbr")]:
+        mb, mf = load_ensemble_tuning(f"{key}_brim", streams), load_ensemble_tuning(f"{key}_fimtdd", streams)
+        sb, sf = select(mb, streams), select(mf, streams)
+        b, f = main_runs[f"{ens}-BRIM"], main_runs[f"{ens}-FIMTDD"]
+        # The selection reproduces the main ensembles, whose runs on the tuning streams are the tuning runs
+        assert np.array_equal(mb[sb].values, b.loc[streams].values), (ens, sb)
+        assert np.array_equal(mf[sf].values, f.loc[streams].values), (ens, sf)
+        loso = {}
+        for name, m, selected in [("BRIM", mb, sb), ("FIMTDD", mf, sf)]:
+            configs = {s: select(m, [t for t in streams if t != s]) for s in streams}
+            loso[name] = pd.Series({s: m.loc[s, c] for s, c in configs.items()})
+            changed = sum(c != selected for c in configs.values())
+            print(f"{ens}-{name}: LOSO changes the configuration on {changed} of {len(streams)} tuning streams, mean "
+                  f"change of adjusted R^2 {np.mean(finite(loso[name]) - finite(m[selected])):+.3f}")
+        default = mb[f"{ens}-{BRIM_DEFAULT}"]
+        row = dict(ensemble=ens, brim_selected=sb, fimtdd_selected=sf,
+                   default_vs_selected_brim_mean_diff=float(np.mean(default - mb[sb])))
+        for name, x, y in [("all", b.loc[MAIN], f.loc[MAIN]), ("held_out", b.loc[held_out], f.loc[held_out]),
+                           ("loso_held_out", pd.concat([loso["BRIM"], b.loc[held_out]]),
+                            pd.concat([loso["FIMTDD"], f.loc[held_out]])),
+                           ("untuned", default, loso["FIMTDD"])]:
+            fx, fy = finite(x), finite(y)
+            both = np.isfinite(np.asarray(x, dtype=float)) & np.isfinite(np.asarray(y, dtype=float))
+            row |= {f"{name}_n": len(fx), f"{name}_wins": int((fx > fy).sum()), f"{name}_losses": int((fx < fy).sum()),
+                    f"{name}_mean_diff": float(np.mean((np.asarray(x) - np.asarray(y))[both])),
+                    f"{name}_p": wilcoxon(x, y)}
+            print(f"{ens} {name:14s} BRIM vs FIMT-DD: {row[f'{name}_wins']}/{row[f'{name}_losses']} of {len(fx)} "
+                  f"streams, mean difference {row[f'{name}_mean_diff']:+.3f}, p={row[f'{name}_p']:.4f}")
+        size = mf.shape[1]  # FIMT-DD's grid
+        reference = finite(loso["FIMTDD"].loc[streams])
+        wins, losses = [], []
+        for _ in range(DRAWS):
+            v = loso_values(mb.values, draws_rng.choice(mb.shape[1], size=size, replace=False))
+            wins.append(int((v > reference).sum()))
+            losses.append(int((v < reference).sum()))
+        wins, losses = np.array(wins), np.array(losses)
+        row |= dict(equal_budget_size=size, equal_budget_ahead=float(np.mean(wins > losses)),
+                    equal_budget_tied=float(np.mean(wins == losses)), equal_budget_behind=float(np.mean(wins < losses)),
+                    equal_budget_median_wins=float(np.median(wins)))
+        print(f"{ens} equal budget ({size} configurations, {DRAWS} draws): BRIM ahead in "
+              f"{row['equal_budget_ahead']:.1%}, tied in {row['equal_budget_tied']:.1%}, behind in "
+              f"{row['equal_budget_behind']:.1%} of the draws (median {np.median(wins):.0f} wins of {len(streams)}); "
+              f"default vs selected BRIM: mean difference {row['default_vs_selected_brim_mean_diff']:+.3f}")
+        rows.append(row)
+    pd.DataFrame(rows).to_csv(os.path.join(SUMMARY, "robustness_ensemble_tuning.csv"), index=False)
+
+    lines = [r"\begin{tabular}{lrrrrrrrrrr}", r"\toprule",
+             r" & \multicolumn{2}{c}{All} & \multicolumn{2}{c}{Held-out} & \multicolumn{2}{c}{LOSO} & "
+             r"\multicolumn{2}{c}{Equal budget} & \multicolumn{2}{c}{Untuned \brim} \\",
+             r"\cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-11}",
+             r"Ensemble & W/L & $p$ & W/L & $p$ & W/L & $p$ & ahead & tied & W/L & $p$ \\", r"\midrule"]
+    for row in rows:
+        cells = []
+        for name in ["all", "held_out", "loso_held_out"]:
+            cells += [f"{row[f'{name}_wins']}/{row[f'{name}_losses']}", fmt_p(row[f"{name}_p"])]
+        cells += [f"{100 * row['equal_budget_ahead']:.0f}\\%", f"{100 * row['equal_budget_tied']:.0f}\\%",
+                  f"{row['untuned_wins']}/{row['untuned_losses']}", fmt_p(row["untuned_p"])]
+        lines.append(f"{row['ensemble']} & " + " & ".join(cells) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    with open(os.path.join(TABLES, "robustness_ensemble_tuning.tex"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print("wrote paper/tables/robustness_ensemble_tuning.tex and results/summary/robustness_ensemble_tuning.csv")
 
 
 if __name__ == "__main__":

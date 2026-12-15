@@ -18,7 +18,8 @@ windows add up to the final measures of the main and ablation runs, and computes
    replacement of the tree by the background tree, before the next drift of the stream starts.
 
 Writes results/summary/drift_recovery_{events,streams,worst,tests}.csv, paper/tables/drift_recovery.tex and
-paper/figures/drift_recovery.pdf. Usage: python3 analysis/drift_recovery.py
+paper/figures/drift_recovery.pdf (one drift per mechanism, sized for one column of the paper).
+Usage: python3 analysis/drift_recovery.py
 """
 import glob
 import os
@@ -43,10 +44,12 @@ FIG_SERIES = [("BRIM", "BRIM", "#257de0", "-"), ("no-reevaluation", "BRIM withou
               ("no-restructuring", "BRIM with subtree replacement", "#00b894", "-."),
               ("FIMTDD", "FIMT-DD", "#8c8c8c", ":")]
 # One drift per mechanism: global abrupt drift, detected and followed by a replacement (FriedmanGra, 35K); local drift
-# detected late, without replacement (FriedmanLea, 50K); the last drift of SUP3A and SUP3G, which ADWIN detects late or
-# not at all
-FIG_DRIFTS = [("FriedmanGra", 0, "FriedmanGra, abrupt at 35K"), ("FriedmanLea", 1, "FriedmanLea, local at 50K"),
-              ("SUP3A", 2, "SUP3A, abrupt at 150K"), ("SUP3G", 2, "SUP3G, gradual 145K to 155K")]
+# detected late, without replacement (FriedmanLea, 50K); the last drift of SUP3A, which ADWIN detects late (49K
+# instances after its start, median over the seeds), and the last drift of SUP3G, which it does not detect
+FIG_DRIFTS = [("FriedmanGra", 0, "FriedmanGra: abrupt, detected"),
+              ("FriedmanLea", 1, "FriedmanLea: local, detected late"),
+              ("SUP3A", 2, "SUP3A: abrupt, detected late"),
+              ("SUP3G", 2, "SUP3G: gradual, undetected")]
 
 
 def holm(pvals):
@@ -264,9 +267,10 @@ def events_table(events, det, path, k=10000):
 
 
 def figure(runs, drifts, path):
-    plt.rcParams.update({"font.size": 7})
-    fig, axes = plt.subplots(1, len(FIG_DRIFTS), figsize=(7.2, 1.9), sharey=False)
-    for ax, (ds, i, title) in zip(axes, FIG_DRIFTS):
+    """The standardized RMSE around one drift per mechanism (FIG_DRIFTS), 2 x 2 panels sized for one column."""
+    plt.rcParams.update({"font.size": 6})
+    fig, axes = plt.subplots(2, 2, figsize=(3.35, 2.6), layout="constrained")
+    for ax, (ds, i, title) in zip(axes.ravel(), FIG_DRIFTS):
         d = drifts[(drifts.dataset == ds) & (drifts.drift == i)].iloc[0]
         lo, hi = d.start - 5000, d.end + 15000
         for m, label, color, style in FIG_SERIES:
@@ -284,22 +288,24 @@ def figure(runs, drifts, path):
             x = w0.end.values
             sel = (x > lo) & (x <= hi)
             ax.plot((x[sel] - d.start) / 1000, np.sqrt(roll_sse[sel] / roll_n[sel]) / std, color=color, ls=style,
-                    lw=1.1, label=label)
+                    lw=0.9, label=label)
         if d.end > d.start:
             ax.axvspan(0, (d.end - d.start) / 1000, color="#e8e8e8", lw=0, zorder=0)
         ax.axvline(0, color="#9a9a9a", lw=0.6, zorder=0)
-        ax.set_title(title, fontsize=7)
+        ax.set_title(title, fontsize=6, pad=2)
+        ax.tick_params(labelsize=5.5, length=2, pad=1.5)
         ax.grid(axis="y", color="#e6e6e6", lw=0.5)
         ax.set_axisbelow(True)
         for side in ("top", "right"):
             ax.spines[side].set_visible(False)
-    axes[0].set_ylabel("Standardized RMSE\n(1,000-instance windows)")
-    fig.supxlabel("Instances after the start of the drift (thousands)", fontsize=7, y=0.02)
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=len(FIG_SERIES), frameon=False, fontsize=7,
-               bbox_to_anchor=(0.5, 1.07))
-    fig.tight_layout(w_pad=0.8)
-    fig.savefig(path, bbox_inches="tight", metadata={"CreationDate": None})
+    fig.supylabel("Standardized RMSE (1,000-instance windows)", fontsize=6)
+    fig.supxlabel("Instances after the start of the drift (thousands)", fontsize=6)
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside upper center", ncol=2, frameon=False, fontsize=6, columnspacing=1.2,
+               handlelength=2.4, handletextpad=0.5)
+    fig.get_layout_engine().set(w_pad=0.02, h_pad=0.02, wspace=0.04, hspace=0.04)
+    # no date: reruns give identical files
+    fig.savefig(path, bbox_inches="tight", pad_inches=0.02, metadata={"CreationDate": None})
     print(f"wrote {path}")
 
 

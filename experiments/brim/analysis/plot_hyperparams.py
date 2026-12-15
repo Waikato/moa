@@ -8,6 +8,8 @@ configurations on the 10 tuning streams, seeds 1-3). Writes two figures to paper
   hyper_sensitivity  one parameter changed at a time from the selected configuration: change in adjusted R^2, and memory
                      and wall time relative to the selected configuration, per tuning stream (grey) and on average (black)
                      (the streams that spread apart from the average are coloured and labelled; see SPREAD)
+  hyper_sensitivity_column  the same changes summarized for one column of the paper: one row per changed value, one panel
+                     per measure, a grey dot per tuning stream and the mean of the streams in black
 
 The measures of a configuration on a stream are means over the seeds. Tuning ran 16 runs at a time, so its wall times are
 noisier than those of the final runs. The memory of a tuning run is its final memory.
@@ -188,6 +190,87 @@ def _short(value):
     return f"{v / 1000:g}k" if v >= 1000 else f"{v:g}"
 
 
+# Rows of the one-column sensitivity figure: (parameter, symbol), each changed from the selected configuration to its
+# other values in the grid, the nearer value first
+COLUMN_SYMBOLS = {"g": "G", "c": r"\delta", "R": "R", "k": "k", "q": "q", "D": "D", "B": "B"}
+DR2_LIMITS = (-0.25, 0.07)  # x range of the accuracy panel; a stream beyond it is drawn at the edge with its value
+
+
+def _value_label(param, value):
+    v = float(value)
+    if param == "c":
+        text = f"10^{{{int(round(np.log10(v)))}}}"
+    elif v >= 1000:
+        text = f"{v:,.0f}".replace(",", "{,}")
+    else:
+        text = f"{v:g}"
+    return f"${COLUMN_SYMBOLS[param]} = {text}$"
+
+
+def sensitivity_column(means):
+    """One-column summary of the sensitivity figure: one row per change of one hyperparameter of the selected
+    configuration, and one panel per measure (change in adjusted R^2, memory and wall time relative to the selected
+    configuration), with one grey dot per tuning stream and the mean of the streams in black (geometric mean for the
+    ratios)."""
+    r2 = means.pivot(index="dataset", columns="config", values="adj_r2")
+    memory = means.pivot(index="dataset", columns="config", values="memory")
+    time = means.pivot(index="dataset", columns="config", values="time")
+    selected = MARKED[0][1]
+    grid = r2.columns.str.extract(PATTERN, expand=True)
+    base = grid.loc[list(r2.columns).index(selected)].to_dict()
+    rows = []  # (label, config, parameter index): the nearer value of a parameter first
+    for j, (param, _) in enumerate(PARAMS):
+        values = sorted(grid[param].unique(), key=float)
+        at = values.index(base[param])
+        for v in sorted((v for v in values if v != base[param]), key=lambda v: abs(values.index(v) - at)):
+            rows.append((_value_label(param, v), config_name({**base, param: v}), j))
+    panels = [(r"$\Delta$ adjusted $R^2$", lambda c: r2[c] - r2[selected], "linear"),
+              ("Memory (ratio)", lambda c: memory[c] / memory[selected], "log"),
+              ("Wall time (ratio)", lambda c: time[c] / time[selected], "log")]
+
+    plt.rcParams.update({"font.size": 6})
+    fig, axes = plt.subplots(1, 3, figsize=(3.35, 2.3), sharey=True, layout="constrained")
+    y = np.arange(len(rows))
+    for ax, (title, measure, scale) in zip(axes, panels):
+        for i, (_, config, j) in enumerate(rows):
+            if j % 2 == 0:  # shade every other hyperparameter
+                ax.axhspan(i - 0.5, i + 0.5, color="#f0f0f0", lw=0, zorder=0)
+            values = measure(config)
+            if scale == "linear":
+                outside = values < DR2_LIMITS[0]  # drawn as a triangle at the left edge (named in the caption)
+                for stream, v in values[outside].items():
+                    print(f"  sensitivity_column: {stream} at {v:.3f} for {config} drawn at the edge")
+                ax.scatter(values[~outside], np.full((~outside).sum(), i), s=5, color="0.6", lw=0, zorder=2)
+                ax.scatter(np.full(outside.sum(), DR2_LIMITS[0] + 0.012), np.full(outside.sum(), i), s=12,
+                           marker="<", color="0.35", lw=0, zorder=2, clip_on=False)
+                centre = values.mean()
+            else:
+                ax.scatter(values, np.full(len(values), i), s=5, color="0.6", lw=0, zorder=2)
+                centre = np.exp(np.log(values).mean())
+            ax.scatter([centre], [i], s=13, color="black", marker="D", lw=0, zorder=3)
+        ax.axvline(0 if scale == "linear" else 1, color="black", lw=0.5, ls=":", zorder=1)
+        ax.set_xscale(scale)
+        if scale == "linear":
+            ax.set_xlim(*DR2_LIMITS)
+            ax.set_xticks([-0.2, -0.1, 0])
+            ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+        else:
+            ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator(RATIO_TICKS))
+            ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+        ax.set_title(title, fontsize=6, pad=2)
+        ax.tick_params(labelsize=5.5, length=2, pad=1.5)
+        ax.tick_params(axis="y", length=0)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+    axes[1].set_xlim(0.12, 6)
+    axes[2].set_xlim(0.33, 2.4)
+    axes[0].set_yticks(y, [label for label, *_ in rows])
+    axes[0].set_ylim(len(rows) - 0.5, -0.5)  # first row at the top
+    fig.get_layout_engine().set(w_pad=0.02, h_pad=0.02, wspace=0.05)
+    save(fig, "hyper_sensitivity_column")
+
+
 def main():
     raw = pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(EXP_DIR, "results", "raw", "tuning", "brim_*.csv"))],
                     ignore_index=True)
@@ -200,6 +283,7 @@ def main():
         print(f"  {name}: avg rank adjusted R^2 {avg.loc[config, 'adj_r2']:.1f}, memory {avg.loc[config, 'memory']:.1f}, "
               f"time {avg.loc[config, 'time']:.1f}")
     sensitivity(means)
+    sensitivity_column(means)
 
 
 if __name__ == "__main__":
