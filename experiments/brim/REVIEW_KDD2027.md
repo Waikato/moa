@@ -10,6 +10,8 @@ This file has four parts:
 3. What I changed in the manuscript.
 4. A prioritized to-do list before the deadline.
 
+A second pass on 15 Dec 2026 (readability, and which appendix material to bring into the main text) is in section 6.
+
 ---
 
 ## 1. Review (as a KDD 2027 reviewer)
@@ -436,3 +438,76 @@ configs, results and these notes on the `BRIM` branch of the main repository. No
 | OpenReview profiles complete; qualified reviewer nominated; per-author cap (5; 1 for authors new to top venues) | **to do** |
 | Camera-ready: 9 content pages + 3 for references and appendix; ACM `\Description` for figures | plan (P2-6, P2-7) |
 | Accepted papers: reviews become public on OpenReview; in-person presentation required | note |
+
+---
+
+## 6. Second pass (15 Dec 2026): readability and main-text figures
+
+Reviewed `paper/brim_kdd.tex` at commit `558d111` (main text ended a quarter down page 8, so about 1.75 columns were
+free). The compiled result is `build/paper/brim_kdd.pdf`; the version before this pass is
+`build/paper/brim_kdd_before.pdf`. The main text still ends on page 8, now with about four lines to spare.
+
+### The three questions
+
+| Question | Answer | What changed |
+|---|---|---|
+| Single-column Figure 8 (drift recovery) for the ablation? | **Yes, the most valuable addition.** It is the only direct evidence for the paper's hardest question, "what does plasticity buy?", and reviewers need not read the appendix. | Redrawn 2×2 for one column (now Figure 6, in Section 7). Removed from Appendix C, which still refers to it. Panel titles name the mechanism ("abrupt, detected", "undetected"). |
+| Table 15, Figure 12 or Figure 13 for "BRIM as a Base Learner"? | **Yes, the section needs one anchor, but none of the three as it is.** All three show only ranks among five ensembles; the section's claims are magnitudes (8–10× smaller, 2–3× slower) that ranks hide. | New Table 3, in the style of Table 2: rank, W/L and Wilcoxon p against the FIMT-DD ensemble, and geometric-mean memory and time with their ratios. Table 15 and Figures 12–13 stay in the appendix. |
+| Concise "Sensitivity and Trade-offs" with a figure? | **Yes, concisely.** It answers "too many hyperparameters" and "100× larger grid" up front, and gives a usable rule: tune G; the others trade accuracy for resources. The 3×7 figure cannot shrink to one column legibly. | New Figure 7: a dot plot of the 14 one-at-a-time changes × 3 measures (same layout as Figure 5), and one paragraph. Section 7 is renamed "Ablation and Sensitivity". Appendix F keeps both full figures. |
+
+### Readability changes (main text)
+
+- Paragraph headings in Sections 6–8 now state the finding ("BRIM is the most accurate method.", "Plasticity speeds up
+  the recovery from drifts.", "Only the grace period matters much for accuracy."), so the paper can be skimmed.
+- The contributions are a three-item list; Section 4 opens by mapping each component to the problem it solves.
+- The abstract has shorter sentences and fewer numbers (memory as "2% to 39%").
+- Secondary numbers that Tables 2 and 3 already show were cut from the prose.
+- λ (fading factor) and D (maximum depth) are now defined; they were used without definition.
+- Two ensemble details (one-hot encoding in SGBR; the SGBR-FIMT-DD reruns without memory measurement) moved to
+  Appendices E and H.
+- All 14 figures have ACM `\Description` alt text (camera-ready requirement; the acmart warnings are gone).
+
+### Corrections
+
+- "Without re-evaluation after a drift, OzaBag-BRIM is less accurate on 13 streams": the data give **12** (3 better,
+  1 tie).
+- SGBR: the list of streams where FIMT-DD is more accurate omitted **bike** (0.925 vs. 0.909).
+- **Ensemble tests.** The section quoted Shaffer p-values on ranks among five ensembles. These depend on the other
+  ensembles, which is the reason the paper gives for using Wilcoxon tests elsewhere. It now uses Wilcoxon tests against
+  the FIMT-DD ensemble: OzaBag p = 0.016 (was "Shaffer 0.009"), SGBR p = 0.40 (was 0.50). Budget and noV variants are
+  tested against the unbudgeted BRIM ensemble with Holm over the three variants. Consequence: SGBR-BRIM-1MB's loss
+  (at most 0.005, on 13 of 16 streams) **is** significant after Holm (p = 0.037). It was described as "not significant
+  after Shaffer's correction"; the text now says so. OzaBag-1MB and OzaBag-noV are at p = 0.052.
+
+### Remaining risks, as a KDD reviewer would see them
+
+1. **Novelty perception (largest).** Every component has a precedent, and the average accuracy comes from the leaves and
+   the drift handling, not from plasticity. The evidence for plasticity is now in the main text, but the introduction
+   could say earlier, in one sentence, that plasticity is insurance against late or missed drift detection, made
+   affordable by the QOs and the budget.
+2. ~~**Unequal tuning inside the ensembles.**~~ **Done** (same day, from the existing tuning runs; Appendix B,
+   Table 6, and one sentence in Section 8). The tuning runs of the selected configurations reproduce the main ensemble
+   runs exactly (largest difference in adjusted R² 0 over 120 runs). BRIM ensemble against FIMT-DD ensemble:
+
+   | Ensemble | All 16 | Held-out 6 | LOSO + held-out 16 | Equal budget (27 random configs, 2,000 draws) | Untuned BRIM vs. LOSO FIMT-DD (10 tuning streams) |
+   |---|---|---|---|---|---|
+   | OzaBag | 12/4, p = 0.016 | 5/1, p = 0.16 | **11/5, p = 0.044** | ahead in 82%, tied 18%, **never behind** | 6/4, p = 0.38 |
+   | SGBR | 10/6, p = 0.40 | 2/4, p = 0.84 | 9/7, p = 0.82 | ahead 57%, tied 28%, behind 15% | 3/7, p = 0.13 |
+
+   Conclusion: neither ensemble result stems from the larger grid. One nuance is now in Appendix B: untuned BRIM is
+   as accurate as tuned BRIM inside OzaBag (mean difference −0.001), but inside SGBR it loses 0.026 on average, because
+   boosting needs the eager configuration (G = 50) that tuning selects. Memory cannot be checked this way: the tuning
+   runs did not measure it.
+3. Still open from section 4: the anonymized repository (P0, red placeholder), peak memory in the main runs, ADWIN on
+   the unbounded standardized error (about 2,700 alarms on NZEnergy), and the notation clashes of k and R in Appendix G.
+
+### Regenerated outputs (reproducible)
+
+- `analysis/drift_recovery.py`: the figure is drawn 2×2 for one column; its tables and CSVs are unchanged.
+- `analysis/plot_hyperparams.py`: adds `paper/figures/hyper_sensitivity_column.pdf`; the other two figures are unchanged.
+- `analysis/robustness.py`: new `ensembles()` writes `paper/tables/robustness_ensembles.tex` (inlined as Table 3;
+  `check_paper_tables.py` passes) and `results/summary/robustness_ensembles.csv`; new `ensemble_tuning()` writes
+  `paper/tables/robustness_ensemble_tuning.tex` (inlined as Table 6) and `results/summary/robustness_ensemble_tuning.csv`.
+  Its random draws use their own seed, so they do not depend on the single-tree draws.
+- Nothing is committed.
+
