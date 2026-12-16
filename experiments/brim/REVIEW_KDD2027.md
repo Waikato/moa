@@ -511,3 +511,43 @@ free). The compiled result is `build/paper/brim_kdd.pdf`; the version before thi
   Its random draws use their own seed, so they do not depend on the single-tree draws.
 - Nothing is committed.
 
+
+---
+
+## 7. Third pass (16 Dec 2026): the Introduction and its contributions
+
+Reviewed the Introduction at commit `9e2ea54` of the paper repository. The compiled result is `build/paper/brim_kdd.pdf`.
+The main text still ends on page 8, now with **no spare lines**: any addition must be offset by a cut.
+
+### What was wrong
+
+| Problem | Why a reviewer cares |
+|---|---|
+| Contribution 2 was one 50-word sentence listing five components, without saying which are new. | Reads as integration (W4). QO (Mastelini), adaptive leaves (AMRules) and background learners (ARF) are all prior work. |
+| The answer to "what does plasticity buy?" was not in the Introduction. | It is the first question a reviewer asks (W3). The answer was only in Section 7. |
+| The gap was "plastic trees exist only for classification". | Invites "so port it". The real gaps (drift detectors miss drifts; porting is too expensive) came later or not at all. |
+| The problems the design solves were never named. | The five components looked like a list, not answers to problems. |
+| Contribution 3 was a 70-word run-on with no numbers and no wall-time cost. | Nothing a reviewer could quote; leaving out the time cost looks selective. |
+
+### What changed
+
+- **P1** now motivates plasticity by the failure of detection: after 10 of 18 documented drifts the tree is not
+  replaced (Table 7, "Replaced" column).
+- **P2:** plastic trees remove this dependence on detection; they exist only for classification *because of cost*
+  (637 MB / 80 s).
+- **P3:** three named problems (per-node growth, a whole-model budget, robustness), each mapped to BRIM's mechanism.
+- **Four contributions with bold titles**, each a claim with evidence and a section:
+  1. the cost of plasticity for regression (Proposition 3.1);
+  2. BRIM: "to our knowledge the first regression tree that revises its splits by restructuring, and the first plastic
+     tree with a memory budget", with its new parts and its borrowed parts named separately;
+  3. accuracy at a fraction of the memory, with p-values, the wall-time cost (0.3–2.5×) and the robustness checks;
+  4. what plasticity buys: insurance against failed detection (17 of 18 drifts; SUP3A −0.40 vs. 0.23).
+- **Conclusion:** the first paragraph was tightened by two lines and now says "insurance", as the Introduction does.
+
+### To check
+
+- **The "first" claims.** SGT re-splits inner nodes but replaces subtrees rather than restructuring them. No budgeted
+  plastic tree is known. Check once more for 2025–2026 work, e.g., River and the PLASTIC authors' follow-ups.
+- **"Detection is unreliable"** rests on BRIM's own ADWIN on 18 drifts. A reviewer may say a better detector would do.
+  The rebuttal answer: the late and missed drifts are local, incremental or gradual (FriedmanLea, SUP2I, SUP3G), which
+  are hard for any error-based detector.
