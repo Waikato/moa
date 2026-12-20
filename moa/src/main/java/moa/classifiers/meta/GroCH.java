@@ -2103,6 +2103,9 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 				this.attributeSubset = topologyAttributeSubset;
 				this.useAttributeSubset = true;
 			} else this.useAttributeSubset = false;
+			if (trainsOnline && !GroCH.this.multiPassTopologyTrainingOption.isSet()) {
+				this.learner.setKeepReceivedPatterns(false);
+			}
 		}
 		
 		public Topology(Integer[] topologyAttributeSubset, boolean trainsOnline) {

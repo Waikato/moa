@@ -55,31 +55,6 @@ public class GUnit implements Cloneable, Serializable {
 	public int getLabel(){
 		return this.label;
 	}
-
-	@Override
-	public int hashCode() {
-		final int prime = 31;
-		int result = 1;
-		result = prime * result + this.label;
-		result = prime * result + Arrays.hashCode(w);
-		return result;
-	}
-
-	@Override
-	public boolean equals(Object obj) {
-		if (this == obj)
-			return true;
-		if (obj == null)
-			return false;
-		if (getClass() != obj.getClass())
-			return false;
-		GUnit other = (GUnit) obj;
-		if (this.label != other.label)
-			return false;
-		if (!Arrays.equals(w, other.w))
-			return false;
-		return true;
-	}
 	
 	public void updateW(double ep, double pattern[]){
 		for (int i = 0; i < this.w.length; i++) {
@@ -115,7 +90,7 @@ public class GUnit implements Cloneable, Serializable {
 	
 	public GEdge searchEdge(GUnit s2){
 		for (GEdge c : this.neighbors) {
-			if(c.p1.equals(s2)||c.p0.equals(s2)) return c;
+			if(c.p1 == s2 || c.p0 == s2) return c;
 		}
 		return null;
 	}
@@ -138,7 +113,7 @@ public class GUnit implements Cloneable, Serializable {
 				removedAny = true;
 				this.neighbors.remove(i);
 				i--;
-				if(c.p0.equals(this)){
+				if(c.p0 == this){
 					c.p1.neighbors.remove(c);
 				} else {
 					c.p0.neighbors.remove(c);
@@ -151,14 +126,14 @@ public class GUnit implements Cloneable, Serializable {
 	public void removeNeighbor(GUnit p){
 		for (int i = 0 ; i<this.neighbors.size();i++) {
 			GEdge c = this.neighbors.get(i);
-			if(c.p0.equals(p) || c.p1.equals(p)) {
+			if(c.p0 == p || c.p1 == p) {
 				this.neighbors.remove(i);
 				i--;
 			}
 		}
 		for (int i = 0 ; i<p.neighbors.size();i++) {
 			GEdge c = p.neighbors.get(i);
-			if(c.p0.equals(this) || c.p1.equals(this)) {
+			if(c.p0 == this || c.p1 == this) {
 				p.neighbors.remove(i);
 				i--;
 			}

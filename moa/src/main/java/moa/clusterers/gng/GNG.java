@@ -17,6 +17,7 @@ package moa.clusterers.gng;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.Queue;
 
@@ -51,6 +52,7 @@ import com.github.javacliparser.IntOption;
  * <li>-e : Winner learning rate {@code epsilon_b}.</li>
  * <li>-n : Neighbor learning rate {@code epsilon_n}.</li>
  * <li>-c : Maximum number of prototypes to create.</li>
+ * <li>-N : Maximum number of active units in the graph (continues adapting existing units when reached).</li>
  * <li>-b : Include class attribute as a feature in the topology.</li>
  * </ul>
  *
@@ -71,6 +73,9 @@ public class GNG extends AbstractClusterer implements Cloneable {
 	public FloatOption BepsilonOption = new FloatOption("epsilonB", 'e',"EpsilonB", 0.2);
 	public FloatOption NepsilonOption = new FloatOption("epsilonN", 'n',"EpsilonN", 0.006);
 	public IntOption stoppingCriteriaOption = new IntOption("stoppingCriteria", 'c', "Fixed Stopping criteria", 100);
+	public IntOption maxNodesOption = new IntOption("maxNodes", 'N',
+			"Maximum number of active GNG units (continues adapting existing units when reached).",
+			Integer.MAX_VALUE, 2, Integer.MAX_VALUE);
 	public FlagOption classAsAttributeOption = new FlagOption("classAsFeature", 'b',
 			"Should the class be considered as a feature in the topology?");
 	
@@ -124,7 +129,7 @@ public class GNG extends AbstractClusterer implements Cloneable {
 		
 		// Ignoring fixed number for stopping criteria if another metric is set.
 		if (this.percentualStoppingCriteriaOption.getValue() != -1 ||    
-				this.quantizationErrAsStoppingCriteriaOption.getValue() != 1 )
+				this.quantizationErrAsStoppingCriteriaOption.getValue() != -1.0 )
 			this.stoppingCriteriaOption.setValue(Integer.MAX_VALUE);
 	}
 	
@@ -222,8 +227,9 @@ public class GNG extends AbstractClusterer implements Cloneable {
 		if(GUnit.getNumberOfGPrototypes(this.S) < 2){			
 			// Saving only a single class = 0
 			// GNG should deal with data distributions of each class separately (as independent GNG objects)
-			GUnit p = new GUnit(pattern, 0);
-			if(!this.S.contains(p)) S.add(p);
+			if (this.S.isEmpty() || !Arrays.equals(this.S.get(0).w, pattern)) {
+				this.S.add(new GUnit(pattern, 0));
+			}
 			
 		} else if(this.neuronsCreated < this.stoppingCriteriaOption.getValue()){
 						
@@ -264,24 +270,28 @@ public class GNG extends AbstractClusterer implements Cloneable {
 				}
 			}
 			
-			// 8. If the current iteration is a multiple of lambda, then there is an interpolation
-			if(this.instancesSeen % this.lambdaOption.getValue() == 0 && this.instancesSeen > 0){
-				GUnit q = computeQ(); // Compute the pattern with the greatest error
-				GUnit f = computeneighborWithGreatestError(q); // Compute neighbor of q with most error
-				GUnit r = interpolate(q, f); // Create the new neuron
+			// 8. If the current iteration is a multiple of lambda and active units < maxNodes, interpolate
+			if(this.instancesSeen % this.lambdaOption.getValue() == 0
+					&& this.instancesSeen > 0
+					&& this.S.size() < this.maxNodesOption.getValue()){
+				GUnit q = computeQ(); // Compute the unit with the greatest error
+				if (q != null && q.neighbors != null && !q.neighbors.isEmpty()) {
+					GUnit f = computeneighborWithGreatestError(q); // Compute neighbor of q with most error
+					GUnit r = interpolate(q, f); // Create the new neuron
 
-				// Error of q y f decreases being multiplied by alfa.
-				double aux = q.getError();
-				aux *= this.alfaOption.getValue();
-				q.setError(aux);
-				aux = f.getError();
-				aux *= this.alfaOption.getValue();
-				f.setError(aux);
-				
-				// Error of r = new error of q
-				r.setError(q.getError());
-				this.S.add(r); // Update S
-				this.neuronsCreated++;
+					// Error of q y f decreases being multiplied by alfa.
+					double aux = q.getError();
+					aux *= this.alfaOption.getValue();
+					q.setError(aux);
+					aux = f.getError();
+					aux *= this.alfaOption.getValue();
+					f.setError(aux);
+					
+					// Error of r = new error of q
+					r.setError(q.getError());
+					this.S.add(r); // Update S
+					this.neuronsCreated++;
+				}
 			}
 			
 			// 9. Decrement error variables multiplying them by d
@@ -316,13 +326,13 @@ public class GNG extends AbstractClusterer implements Cloneable {
 		// Compute neighbor of q with the greatest error
 		GUnit f;
 		double error;
-		double greatest = 0;
+		double greatest = -1.0;
 		int posGreatestErrorneighbor = 0;
 		
 		for (int i = 0; i < q.neighbors.size(); i++) {
 			GEdge current = q.neighbors.get(i);
 			error = 0;
-			if(current.p0.equals(q)){
+			if(current.p0 == q){
 				error = current.p1.getError();
 			} else {
 				error = current.p0.getError();
@@ -333,7 +343,7 @@ public class GNG extends AbstractClusterer implements Cloneable {
 			}
 		}
 		
-		if(q.neighbors.get(posGreatestErrorneighbor).p0.equals(q)){
+		if(q.neighbors.get(posGreatestErrorneighbor).p0 == q){
 			f = q.neighbors.get(posGreatestErrorneighbor).p1;
 			
 		} else {
@@ -346,7 +356,7 @@ public class GNG extends AbstractClusterer implements Cloneable {
 	 * This method determines the instance with the highest error.
 	 * */
 	public GUnit computeQ() {
-		double greatest = 0;
+		double greatest = -1.0;
 		int posGreatest = 0;
 		for(int i = 0; i < S.size(); i++){
 			GUnit current = S.get(i);

@@ -111,6 +111,75 @@ public class GNGTest extends TestCase {
         assertEquals(gng.getS().size(), restored.getS().size());
     }
 
+    public void testMaxNodesCapsInsertionWhileContinuingPrototypeAdaptation() {
+        GNG gng = new GNG();
+        gng.lambdaOption.setValue(5);
+        gng.maxAgeOption.setValue(200);
+        gng.stoppingCriteriaOption.setValue(Integer.MAX_VALUE);
+        gng.maxNodesOption.setValue(6);
+        gng.classAsAttributeOption.set();
+        gng.setKeepReceivedPatterns(false);
+        gng.resetLearning();
+
+        for (int i = 0; i < 45; i++) {
+            gng.trainOnInstanceImpl(makeInstance(0.1 * (i % 7), 0.2 * (i % 5), i % 2));
+        }
+        assertEquals("Active units must be capped at maxNodes", 6, gng.getS().size());
+
+        double[][] before = new double[gng.getS().size()][];
+        for (int i = 0; i < before.length; i++) {
+            before[i] = gng.getS().get(i).w.clone();
+        }
+
+        // Feed shifted distribution; existing units must continue adapting without exceeding maxNodes
+        for (int i = 0; i < 20; i++) {
+            gng.trainOnInstanceImpl(makeInstance(100.0 + 0.1 * i, 100.0 + 0.1 * i, i % 2));
+        }
+        assertTrue("Active units must remain <= maxNodes", gng.getS().size() <= 6);
+
+        boolean moved = false;
+        for (int i = 0; i < gng.getS().size() && i < before.length; i++) {
+            if (gng.getS().get(i).w[0] > before[i][0] + 1.0) {
+                moved = true;
+                break;
+            }
+        }
+        assertTrue("Existing GNG units must continue adapting after reaching maxNodes", moved);
+    }
+
+    public void testStoppingCriteriaPreservedAndEdgeReferenceIdentity() {
+        GNG gng = new GNG();
+        gng.lambdaOption.setValue(5);
+        gng.stoppingCriteriaOption.setValue(3);
+        gng.classAsAttributeOption.set();
+        gng.setKeepReceivedPatterns(false);
+        gng.resetLearning();
+        assertEquals("resetLearning must preserve explicit stoppingCriteria when -p and -q are unset",
+                3, gng.stoppingCriteriaOption.getValue());
+
+        // Duplicate initial patterns must not seed two coincident units at zero distance
+        gng.trainOnInstanceImpl(makeInstance(1.0, 2.0, 0.0));
+        gng.trainOnInstanceImpl(makeInstance(1.0, 2.0, 0.0));
+        assertEquals("Identical initial pattern must not create duplicate second seed", 1, gng.getS().size());
+        gng.trainOnInstanceImpl(makeInstance(3.0, 4.0, 1.0));
+        assertEquals("Distinct pattern must create second seed", 2, gng.getS().size());
+
+        // Two distinct GUnit nodes sharing identical coordinates must keep independent graph edges
+        GUnit uA = new GUnit(new double[] { 5.0, 5.0 }, 0);
+        GUnit uB = new GUnit(new double[] { 5.0, 5.0 }, 0);
+        GUnit uC = new GUnit(new double[] { 6.0, 6.0 }, 0);
+        uC.addNeighbor(uA);
+        uC.addNeighbor(uB);
+        assertEquals(2, uC.neighbors.size());
+
+        uC.removeNeighbor(uB);
+        assertEquals("Removing uB must not remove edge to distinct node uA with equal weights",
+                1, uC.neighbors.size());
+        assertEquals(1, uA.neighbors.size());
+        assertEquals(0, uB.neighbors.size());
+        assertSame(uA.neighbors.get(0), uC.neighbors.get(0));
+    }
+
     public static Test suite() {
         return new TestSuite(GNGTest.class);
     }
