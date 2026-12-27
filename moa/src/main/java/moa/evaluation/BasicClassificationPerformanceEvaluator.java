@@ -113,7 +113,8 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
             "Report the prequential ROC AUC. Binary problems only; reported as "
                     + "NaN otherwise. Every score seen has to be remembered, so "
                     + "setting this option for large streams can cause substantial "
-                    + "memory usage.");
+                    + "memory usage. WindowClassificationPerformanceEvaluator "
+                    + "remembers only the scores in its window.");
 
     public FlagOption abstentionsOption = new FlagOption("abstentions", 'x',
             "Report the number of abstentions. A learner abstains when every class has the same vote.");
@@ -147,7 +148,7 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
             this.recall[i] = newEstimator();
         }
         this.positiveClass = this.positiveClassOption.getValue();
-        this.auc = this.rocAucOption.isSet() ? new AucEstimator() : null;
+        this.auc = this.rocAucOption.isSet() ? newAucEstimator() : null;
         this.weightCorrect = newEstimator();
         this.logLoss = newEstimator();
         this.abstained = newEstimator();
@@ -320,7 +321,7 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
             measurements.add(new Measurement("Log Loss", this.getLogLoss()));
 
         if (rocAucOption.isSet())
-            measurements.add(new Measurement("ROC AUC (cumulative)", this.getROCAUC()));
+            addRocAucMeasurements(measurements);
 
         if (abstentionsOption.isSet())
             addAbstentionMeasurements(measurements);
@@ -329,6 +330,15 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
 
         return measurements.toArray(result);
 
+    }
+
+    /**
+     * Adds the ROC AUC measurement. The name tells the instances that the
+     * value covers, so a subclass with another {@link AucEstimator} gives
+     * another name.
+     */
+    protected void addRocAucMeasurements(ArrayList<Measurement> measurements) {
+        measurements.add(new Measurement("ROC AUC (cumulative)", this.getROCAUC()));
     }
 
     /** Adds the abstention measurements. Windowed subclasses add a per window count. */
@@ -490,9 +500,12 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
      * {@link BasicAUCImbalancedPerformanceEvaluator}.
      *
      * Unlike every other measure here this one does not go through
-     * {@link Estimator}: it is always cumulative over the whole stream, so a
-     * windowed or fading subclass still reports the all-time AUC. Use
-     * {@link WindowAUCImbalancedPerformanceEvaluator} for a windowed one.
+     * {@link Estimator}: it comes from the {@link AucEstimator} that
+     * {@link #newAucEstimator()} makes. The default one is cumulative over
+     * the whole stream and remembers every score, so a fading or ADWIN
+     * subclass still reports the all-time AUC.
+     * {@link WindowClassificationPerformanceEvaluator} reports the AUC of its
+     * window and remembers only the scores in it.
      * Instance weights are ignored, as in the reference implementation.
      * Returns NaN unless the problem is binary, the measure is switched on,
      * and both classes have been seen.
@@ -551,6 +564,11 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
         return new BasicEstimator();
     }
 
+    /** Makes the estimator behind {@link #getROCAUC()}. */
+    protected AucEstimator newAucEstimator() {
+        return new AucEstimator();
+    }
+
     /**
      * ROC AUC over every score seen so far. The scores are kept sorted
      * descending, and a single sweep counts, for each negative, how many
@@ -569,11 +587,11 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
             protected final double value;
 
             /** Position in the stream, kept so that equal scores stay distinct. */
-            protected final int position;
+            protected final long position;
 
             protected final boolean isPositive;
 
-            public Score(double value, int position, boolean isPositive) {
+            public Score(double value, long position, boolean isPositive) {
                 this.value = value;
                 this.position = position;
                 this.isPositive = isPositive;
@@ -589,7 +607,7 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
                 if (o.isPositive != this.isPositive) {
                     return this.isPositive ? -1 : 1;
                 }
-                return Integer.compare(this.position, o.position);
+                return Long.compare(this.position, o.position);
             }
 
             @Override
@@ -599,24 +617,38 @@ public class BasicClassificationPerformanceEvaluator extends AbstractOptionHandl
 
             @Override
             public int hashCode() {
-                return this.position;
+                return Long.hashCode(this.position);
             }
         }
 
         protected final TreeSet<Score> sortedScores = new TreeSet<Score>();
 
-        protected int position;
+        protected long position;
 
         protected double numPos;
 
         protected double numNeg;
 
         public void add(double score, boolean isPositive) {
-            this.sortedScores.add(new Score(score, this.position++, isPositive));
-            if (isPositive) {
+            insert(new Score(score, this.position++, isPositive));
+        }
+
+        protected void insert(Score score) {
+            this.sortedScores.add(score);
+            if (score.isPositive) {
                 this.numPos++;
             } else {
                 this.numNeg++;
+            }
+        }
+
+        protected void remove(Score score) {
+            if (this.sortedScores.remove(score)) {
+                if (score.isPositive) {
+                    this.numPos--;
+                } else {
+                    this.numNeg--;
+                }
             }
         }
 
