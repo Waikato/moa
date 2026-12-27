@@ -50,6 +50,16 @@ public class WindowClassificationPerformanceEvaluator extends BasicClassificatio
     }
 
     @Override
+    protected AucEstimator newAucEstimator() {
+        return new WindowAucEstimator(this.widthOption.getValue());
+    }
+
+    @Override
+    protected void addRocAucMeasurements(ArrayList<Measurement> measurements) {
+        measurements.add(new Measurement("ROC AUC (window)", this.getROCAUC()));
+    }
+
+    @Override
     public ImmutableCapabilities defineImmutableCapabilities() {
         if (this.getClass() == WindowClassificationPerformanceEvaluator.class)
             return new ImmutableCapabilities(Capability.VIEW_STANDARD, Capability.VIEW_LITE);
@@ -109,6 +119,41 @@ public class WindowClassificationPerformanceEvaluator extends BasicClassificatio
 
         public double estimation(){
             return sum / (lenWindow - qtyNaNs);
+        }
+
+    }
+
+    /**
+     * ROC AUC over the scores of the last {@code sizeWindow} instances. When
+     * the window is full, the oldest score leaves before the new one enters,
+     * so at most {@code sizeWindow} scores are remembered.
+     */
+    public static class WindowAucEstimator extends AucEstimator {
+
+        private static final long serialVersionUID = 1L;
+
+        /** The scores of the window. The oldest one is at {@code posWindow}. */
+        protected final Score[] window;
+
+        protected int posWindow;
+
+        public WindowAucEstimator(int sizeWindow) {
+            this.window = new Score[sizeWindow];
+        }
+
+        @Override
+        public void add(double score, boolean isPositive) {
+            Score forget = this.window[this.posWindow];
+            if (forget != null) {
+                remove(forget);
+            }
+            Score added = new Score(score, this.position++, isPositive);
+            this.window[this.posWindow] = added;
+            insert(added);
+            this.posWindow++;
+            if (this.posWindow == this.window.length) {
+                this.posWindow = 0;
+            }
         }
 
     }
