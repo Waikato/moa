@@ -1,4 +1,8 @@
 /*
+ *    MahalanobisDistanceSingleMatrixTest.java
+ *
+ *    @author Andres L. Suarez-Cetrulo
+ *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
  *    You may obtain a copy of the License at
@@ -10,8 +14,8 @@
  *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *    See the License for the specific language governing permissions and
  *    limitations under the License.
+ *
  */
-
 package moa.classifiers.meta;
 
 import java.io.File;
@@ -28,11 +32,14 @@ import org.apache.commons.math3.linear.LUDecomposition;
 import org.apache.commons.math3.linear.RealMatrix;
 
 /**
- * JUnit bit-exact parity test for {@link MahalanobisDistanceSingleMatrix}.
+ * Bit-exact parity test for {@link MahalanobisDistanceSingleMatrix}.
  *
  * <p>Uses {@code -Dmoa.test.arffs=path1;path2;...} if provided; otherwise
- * generates a temporary synthetic ARFF file so the test runs with no
- * external dataset paths required.</p>
+ * generates a temporary synthetic ARFF file so the test runs with no external
+ * dataset paths required.</p>
+ *
+ * @author Andres L. Suarez-Cetrulo
+ * @version $Revision: 1 $
  */
 public class MahalanobisDistanceSingleMatrixTest extends TestCase {
 

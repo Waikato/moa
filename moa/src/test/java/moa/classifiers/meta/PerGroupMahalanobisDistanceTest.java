@@ -1,4 +1,8 @@
 /*
+ *    PerGroupMahalanobisDistanceTest.java
+ *
+ *    @author Andres L. Suarez-Cetrulo
+ *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
  *    You may obtain a copy of the License at
@@ -10,8 +14,8 @@
  *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *    See the License for the specific language governing permissions and
  *    limitations under the License.
+ *
  */
-
 package moa.classifiers.meta;
 
 import com.yahoo.labs.samoa.instances.Attribute;
@@ -23,9 +27,12 @@ import junit.framework.TestCase;
 import junit.framework.TestSuite;
 
 /**
- * JUnit test suite for {@link PerGroupMahalanobisDistance} verifying empty/mismatched
- * input guards, zero distance for identical distributions, and analytical
- * pooled-covariance Mahalanobis distance.
+ * Tests {@link PerGroupMahalanobisDistance} (empty and mismatched dimension
+ * guards, zero distance for identical distributions, and analytical
+ * pooled-covariance Mahalanobis distance).
+ *
+ * @author Andres L. Suarez-Cetrulo
+ * @version $Revision: 1 $
  */
 public class PerGroupMahalanobisDistanceTest extends TestCase {
 
@@ -73,21 +80,57 @@ public class PerGroupMahalanobisDistanceTest extends TestCase {
 
     public void testAnalyticalPooledCovarianceDistance() {
         PerGroupMahalanobisDistance metric = new PerGroupMahalanobisDistance();
-        // Group A centered at (0, 0) with independent axes: var_x = 1.0, var_y = 4.0
         Instances a = buildInstances(new double[][] {
             { -1.0, -2.0 },
             {  1.0, -2.0 },
             { -1.0,  2.0 },
             {  1.0,  2.0 }
         }, 2);
-        // Group B centered at (3, 8) with identical covariance: var_x = 1.0, var_y = 4.0
         Instances b = buildInstances(new double[][] {
             { 2.0,  6.0 },
             { 4.0,  6.0 },
             { 2.0, 10.0 },
             { 4.0, 10.0 }
         }, 2);
-        // Pooled cov = diag(1, 4), meanDiff = (-3, -8) -> sqrt(9/1 + 64/4) = sqrt(25) = 5.0
+        assertEquals(5.0, metric.distance(a, b), 1e-12);
+    }
+
+    public void testSingularCovarianceFallsBackToPseudoinverse() {
+        PerGroupMahalanobisDistance metric = new PerGroupMahalanobisDistance();
+        // Second coordinate is constant (zero variance -> singular covariance)
+        Instances a = buildInstances(new double[][] {
+            { -1.0, 7.0 },
+            {  1.0, 7.0 },
+            { -1.0, 7.0 },
+            {  1.0, 7.0 }
+        }, 2);
+        Instances b = buildInstances(new double[][] {
+            { 2.0, 7.0 },
+            { 4.0, 7.0 },
+            { 2.0, 7.0 },
+            { 4.0, 7.0 }
+        }, 2);
+        double dist = metric.distance(a, b);
+        assertTrue("Expected finite distance under singular covariance", Double.isFinite(dist));
+        assertEquals(3.0, dist, 1e-10);
+    }
+
+    public void testSkipsNonFiniteRowsWithoutReturningNaN() {
+        PerGroupMahalanobisDistance metric = new PerGroupMahalanobisDistance();
+        Instances a = buildInstances(new double[][] {
+            { -1.0, -2.0 },
+            { Double.NaN, 0.0 },
+            {  1.0, -2.0 },
+            { -1.0,  2.0 },
+            { Double.POSITIVE_INFINITY, 1.0 },
+            {  1.0,  2.0 }
+        }, 2);
+        Instances b = buildInstances(new double[][] {
+            { 2.0,  6.0 },
+            { 4.0,  6.0 },
+            { 2.0, 10.0 },
+            { 4.0, 10.0 }
+        }, 2);
         assertEquals(5.0, metric.distance(a, b), 1e-12);
     }
 

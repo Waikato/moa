@@ -25,9 +25,9 @@ import com.github.javacliparser.MultiChoiceOption;
 import com.github.javacliparser.StringOption;
 
 import java.io.BufferedReader;
-import java.io.FileNotFoundException;
 import java.io.FileReader;
 import java.io.IOException;
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -38,10 +38,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import moa.core.DoubleVector;
 import moa.core.InstanceExample;
 import moa.core.Measurement;
+import moa.core.StringUtils;
 import moa.core.Utils;
 import moa.options.ClassOption;
 
@@ -80,7 +82,7 @@ import com.yahoo.labs.samoa.instances.WekaToSamoaInstanceConverter;
  * A growing concept history of recurring classifiers for high-frequency data streams.
  * <i>Neurocomputing</i>, 684, 133506. https://doi.org/10.1016/j.neucom.2026.133506</p>
  *
- * <p>Key Parameters:</p>
+ * <p>Parameters:</p>
  * <ul>
  * <li>-l : Base classifier to train (default: {@code bayes.NaiveBayes}).</li>
  * <li>-d : Drift detection method (e.g., {@code RDDM}, {@code DDM}, {@code ADDM}).</li>
@@ -109,19 +111,16 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	}
 
 	private static final long serialVersionUID = 1L;
+	private static final AtomicInteger NEXT_TOPOLOGY_ID = new AtomicInteger(1);
 
-	/////////////
-	// Options
-	// -------
 	public ClassOption baseLearnerOption = new ClassOption("baseLearner", 'l',
 			"Classifier to train.", Classifier.class, "bayes.NaiveBayes");
 
 	public ClassOption driftDetectionMethodOption = new ClassOption("driftDetectionMethod", 'd',
 			"Drift detection method to use.", ChangeDetector.class, "DDM");
-	
-    
+
 	public FlagOption saveClassifiersOnFalseAlarmOption = new FlagOption("saveClassifiersOnFalseAlarm", 'm',
-			"Should the algorithm save the classifiers in the Concept History in the case of False Alarms?");  // 
+			"Should the algorithm save the classifiers in the Concept History in the case of False Alarms?");
 
 	public FlagOption disableDriftDetectionOption = new FlagOption("disableDriftDetection", 'u',
 			"Should the algorithm use drift detection? If disabled then bkg learner is also disabled.");
@@ -131,14 +130,14 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 
 	public IntOption defaultWindowOption = new IntOption("defaultWindow", 'D',
 			"Number of rows by default in Dynamic Sliding Windows "
-			+ "(Always 1 when windowResizePolicyOption == -1 [always growing during warning window]).", 
+			+ "(Always 1 when windowResizePolicyOption == -1 [always growing during warning window]).",
 			50, 1, Integer.MAX_VALUE);
 
 	public IntOption minWindowSizeOption = new IntOption("minWindowSize", 'z',
 			"Minimum window size in Dynamic Sliding Windows "
-			+ "(Always 1 when windowResizePolicyOption == -1 [always growing during warning window])", 
+			+ "(Always 1 when windowResizePolicyOption == -1 [always growing during warning window])",
 			50, 1, Integer.MAX_VALUE);
-	
+
 	public FlagOption disableResizingOfAllWindowsOption = new FlagOption("disableResizingOfAllWindows", 'b',
 			"Should the internal evaluator windows for old learners be static (not to grow during the warning window)? "
 			+ "These are not static automatically if windowResizePolicyOption == -1 [always growing during warning window].");
@@ -146,10 +145,10 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	public IntOption windowResizePolicyOption = new IntOption("windowResizePolicy", 'W',
 			"-1 to consider all examples during the warning window (window always growing). "
 			+ "-1 is default in GroCH; "
-			+ "0 is default in RCARF. "
-			+ "1 is default in single-pass GroCH.", 
+			+ "0 uses fixed windows; "
+			+ "1 is default in single-pass GroCH.",
 			-1, -1, 3);
-	
+
 	public StringOption eventsLogFileOption = new StringOption("eventsLogFile", 'e',
 			"File path to export events as warnings and drifts (empty = disabled by default)", "");
 
@@ -160,7 +159,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			"0 only logs drifts; 1 logs drifts + warnings; 2 logs every data example", 1, 0, 2);
 
 	public IntOption consoleLogLevelOption = new IntOption("consoleLogLevel", 'V',
-			"Console observability log level: 0 = silent, 1 = lifecycle & drifts, 2 = CH groups & candidates, 3 = deep tree & node structures", 1, 0, 3);
+			"Console observability log level: 0 = silent, 1 = lifecycle & drifts, 2 = CH groups & candidates, 3 = deep tree & node structures", 0, 0, 3);
 
 	public void logConsole(int level, String message) {
 		if (this.consoleLogLevelOption.getValue() >= level) {
@@ -221,9 +220,6 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
     public IntOption periodBetweenDriftsOption = new IntOption("periodBetweenDrifts", 'O', "Size of the environments.", 1000000000, 1, Integer.MAX_VALUE);
 	
     public IntOption insertionPeriodOption = new IntOption("insertionPeriod", 'N', "Max size of the environments in CH.", 1000000000, 1, Integer.MAX_VALUE);
-    
-//			"If Mahalanobis distances are used and no pretraining datasets are specified, the first rows of the data stream are only used to pretrain the matrix", 
-//			10000, 1, 1000000); // TODO
 	
 	public FlagOption alwaysInsertClassifiersOption = new FlagOption("alwaysInsertClassifiers", 'A',
 			"Should the classifiers be inserted in a group even if the retrieval is from the same group and the retrieved performs better?.");
@@ -257,10 +253,9 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	public IntOption minTopologySizeForDriftOption = new IntOption("minTopologySizeForDrift", 'a',
 			"Minimum number of prototypes created before allowing a drift.", 1, 1, Integer.MAX_VALUE);
 	
-	// BY DEFAULT, SAME THAN minWindowSizeOption, AS BOTH SHOULD BE A MIN AMOUNT OF INSTACES THAT REPRESENTS WELL ENOUGH THE SET.
 	public IntOption minWSizeForDriftOption = new IntOption("minWSizeForDrift", 'w',
 			"Minimum number of instances in warning window W before allowing a drift.",
-			20, 1, Integer.MAX_VALUE);   // changed from 1 to 20 on 19-01-2021
+			20, 1, Integer.MAX_VALUE);
 	
 	public FlagOption updateGroupTopologiesOption = new FlagOption("updateGroupTopologies", 'j',
 			"Should the topologies of groups be updated when inserting a new classifier into them? If disabled these won't be updated.");
@@ -272,11 +267,15 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	public FlagOption disableTopologyLearnerOption = new FlagOption("disableTopologyLearner", 'q',
 			"Should the learner for topology summaries be disabled?");
 	
-	public FlagOption trainOnlineFlagOption = new FlagOption("trainOnlineFlag", 'H', "Should the topology be trained on the go or only when a drift is detected?");
-	
-	// Parameters for the clustering algorithm   // TODO: make it a Clusterer.class
+	public FlagOption trainOnlineFlagOption = new FlagOption("trainOnlineFlag", 'H',
+			"Should the topology be trained on the go or only when a drift is detected?");
+
+	public IntOption maxTopologyBufferOption = new IntOption("maxTopologyBuffer", 'X',
+			"Maximum buffered instances before chunk-flushing into the topology learner when -H is unset (0 = flush only on drift).",
+			2000, 0, Integer.MAX_VALUE);
+
 	public ClassOption topologyLearnerOption = new ClassOption("topologyLearner", 'c', "Clusterer to train.", GNG.class,
-			"GNG -l 50 -m 200 -a 0.5 -d 0.995 -e 0.2 -n 0.006 -c "+Integer.MAX_VALUE+" -b");  // plain vanilla for GNG changing the stopping criteria and lambda (to the lowest possible value bearing in mind performance)
+			"GNG -l 50 -m 200 -a 0.5 -d 0.995 -e 0.2 -n 0.006 -c " + Integer.MAX_VALUE + " -b");
 	
 	public FlagOption multiPassTopologyTrainingOption = new FlagOption("multiPassTopologyTraining", 'y', 
 			 "Should the topology training be one-pass, or to have training epochs until an stopping criteria is met? (instances only feed once)");
@@ -361,7 +360,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	ConceptHistory CH;
 	int conceptsSeen;
 	int groupsSeen;
-	boolean isOnWarningWindow;  // TODO: this flag could be removed, as the size of W is enough to know this.
+	boolean isOnWarningWindow;
 	
 	protected boolean debug_internalev = false;
 	
@@ -474,11 +473,11 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		} // Steps 2-4: Iterate through the ensemble for following steps (active and bkg classifiers)
 		updateEvaluators(instance);
 
-//		// Step 5: Train base classifier (Lines 4-6)
+		// Step 5: Train base classifier (Lines 4-6)
 		if (!this.trainAfterDriftEvaluationOption.isSet()) {
-			if (this.trainActiveOnWarnOption.isSet() || !this.isOnWarningWindow) // added for a test on 04/10/2020 (for tests that are trainSTART and not train Active during warning (0*0))
-				this.active.trainOnInstance(instance); // for 0**
-			// moved to the end by ASC on 26/09/2020
+			if (this.trainActiveOnWarnOption.isSet() || !this.isOnWarningWindow) {
+				this.active.trainOnInstance(instance);
+			}
 		}
 		
 		// Step 6: Check for drifts and warnings only if drift detection is enabled
@@ -490,21 +489,15 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			    									(int) instance.classValue(), this.betaOption.getValue());
 			}
 			if (!this.trainAfterDriftEvaluationOption.isSet()) {
-				if (this.isOnWarningWindow) trainDuringWarningImpl(instance); // Step 7.1: update actions on warning window   // for 0**
-				else this.topology.trainOnInstanceImpl(instance); // Step 7.1.1: Lines 14-15: otherwise train topology  // for 0**
-				// moved to the end by ASC on 26/09/2020
+				if (this.isOnWarningWindow) trainDuringWarningImpl(instance); // Step 7.1: update actions on warning window
+				else this.topology.trainOnInstanceImpl(instance); // Step 7.1.1: Lines 14-15: otherwise train topology
 			}
-			// Update the detection method (common for drift and warning)
-			this.driftDetectionMethod.input(correctlyClassified ? 0.0 : 1.0); 
-			if (this.driftDetectionMethod.getWarning()) { 
-				// If a new warning is detected, GroCH starts its warning window. 
-				// Apart from the warning zone (if the flag is active, the warning window will have at least and as maximum a duration of n examples, specified as an input parameter. 
-				// This gives GroCH a chance to foresee drifts preceded by blips or small gradual change periods).
-				assert this.driftDetectionMethod.getWarningZone() == true; // otherwise there is a bug
-				initWarningWindow(); // Step 7.2.2: new warning?
+			this.driftDetectionMethod.input(correctlyClassified ? 0.0 : 1.0);
+			if (this.driftDetectionMethod.getWarning()) {
+				if (this.driftDetectionMethod.hasNativeWarningZone() || !this.isOnWarningWindow) {
+					initWarningWindow();
+				}
 			}
-			// Check if there was a change: line 22-23 drift detected?
-//			// this.driftDetectionMethod.input(correctlyClassified ? 0 : 1);  // updated already
 			if (this.driftDetectionMethod.getChange() | ((this.instancesSeen - this.lastDriftOn) % this.periodBetweenDriftsOption.getValue() == 0)) {
 				long startTime = System.nanoTime();
 				logConsole(1, "DRIFT DETECTED [Example " + this.instancesSeen + "]. Warning window size: " + this.W.size() + ", delta: " + (this.instancesSeen - this.lastDriftOn));
@@ -512,7 +505,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 				logConsole(2, "Last drift was " + this.lastDriftDelta + " examples before.");
 				logConsole(2, "DRIFT Delta equal or greater than insertion threshold? " + 
 									(this.lastDriftDelta >= this.insertionPeriodOption.getValue()));
-				driftHandlingImpl(correctlyClassified, instance); // Step 7.3: new drift?  (remove second param sent if early drifts dont need to be forced)
+				driftHandlingImpl(correctlyClassified, instance);
 				if (isEventLoggingEnabled() && this.logLevelOption.getValue() >= 1) {
 					long endTime = System.nanoTime();
 					logEvent(prepareDriftDurationEvent((endTime - startTime) / 1000000)); // in milliseconds.
@@ -520,13 +513,13 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			}
 		}
 		
-		// Step 5: Train base classifier (Lines 4-6)
+		// Step 5: Train base classifier after drift evaluation when -B is set
 		if (this.trainAfterDriftEvaluationOption.isSet()) {
-			if (this.trainActiveOnWarnOption.isSet()) this.active.trainOnInstance(instance); // moved to only train outside warning on 30/09/2020
-			if (this.isOnWarningWindow) trainDuringWarningImpl(instance); // Step 7.1: update actions on warning window 
+			if (this.trainActiveOnWarnOption.isSet()) this.active.trainOnInstance(instance);
+			if (this.isOnWarningWindow) trainDuringWarningImpl(instance);
 			else {
-				if (!this.trainActiveOnWarnOption.isSet()) this.active.trainOnInstance(instance);	// moved on 30/09/2020
-				this.topology.trainOnInstanceImpl(instance); // Step 7.1.1: Lines 14-15: otherwise train topology
+				if (!this.trainActiveOnWarnOption.isSet()) this.active.trainOnInstance(instance);
+				this.topology.trainOnInstanceImpl(instance);
 			}
 		}
 		
@@ -557,7 +550,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	
 
 	@Override
-	public double[] getVotesForInstance(Instance instance) { // although just one active learner. so only this one votes. legacy code from RCARF
+	public double[] getVotesForInstance(Instance instance) {
 		Instance testInstance = instance.copy();
 		if (this.active == null) init(testInstance);
 //		double[] pred = this.active.getVotesForInstance(testInstance);
@@ -583,7 +576,19 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	}
 
 	@Override
-	public void getModelDescription(StringBuilder arg0, int arg1) {
+	public void getModelDescription(StringBuilder out, int indent) {
+		int numGroups = (this.CH != null) ? this.CH.size() : 0;
+		String activeName = (this.active != null && this.active.classifier != null)
+				? this.active.classifier.getClass().getSimpleName()
+				: "uninitialized";
+		StringUtils.appendIndented(out, indent,
+				"GroCH (active=" + activeName + ", conceptHistoryGroups=" + numGroups
+				+ ", instancesSeen=" + this.instancesSeen + ")");
+		StringUtils.appendNewline(out);
+	}
+
+	private static boolean hasConfiguredAttributeSubset(Integer[] subset) {
+		return subset != null && subset.length > 0 && subset[0] != null && subset[0].intValue() != -1;
 	}
 
 	@Override
@@ -591,7 +596,6 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
         List<Measurement> measurementList = new LinkedList<Measurement>();
         measurementList.add(new Measurement("Change detected", this.numberOfDriftsDetected));
         measurementList.add(new Measurement("Warning detected", this.numberOfWarningsDetected));
-        // TODO. add all columns from logEvents object, to remove this object
         this.numberOfDriftsDetected = 0;
         this.numberOfWarningsDetected = 0;
         return measurementList.toArray(new Measurement[measurementList.size()]);
@@ -607,35 +611,34 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		}
 		// Only initialize the Concept History if recurring concepts are enabled
 		if (!this.disableRecurringDriftDetectionOption.isSet() && this.CH == null) {
-					
-			// Parse attribute subset for clustering if this is applied
-			String [] featSubsetUnparsed = this.topologyAttributeSubsetOption.getValue().split(",");
-			if (featSubsetUnparsed.length > 1 && featSubsetUnparsed[0] != "-1") {
-				this.topologyAttributeSubset= new Integer [featSubsetUnparsed.length]; 
-				for (int i = 0; i < featSubsetUnparsed.length; i++) 
-					this.topologyAttributeSubset[i] = Integer.parseInt(featSubsetUnparsed[i]);
+			this.topologyAttributeSubset = null;
+			String rawSubset = this.topologyAttributeSubsetOption.getValue();
+			if (rawSubset != null) {
+				String trimmedSubset = rawSubset.trim();
+				if (!trimmedSubset.isEmpty() && !"-1".equals(trimmedSubset) && !"-1,-1".equals(trimmedSubset)) {
+					String[] featSubsetUnparsed = trimmedSubset.split(",");
+					if (featSubsetUnparsed.length > 0 && !"-1".equals(featSubsetUnparsed[0].trim())) {
+						this.topologyAttributeSubset = new Integer[featSubsetUnparsed.length];
+						for (int i = 0; i < featSubsetUnparsed.length; i++) {
+							this.topologyAttributeSubset[i] = Integer.valueOf(featSubsetUnparsed[i].trim());
+						}
+					}
+				}
 			}
-			String [] pretrainSets = this.arffToInitCHOption.getValue().split(";");
-//				pretrainSets = new String[1]; 
-//				// TODO: if no pretraining datasets are specified, get first rows from current one
-				// 1. exclude n rows (= this.rowsToPreTrainMatrixOption.getValue()) 
-				//		from the current dataset (exclude them from test and train and test that this works properly)
-				// 2. pretrainSets[0] = n_first_rows_current_dataset/stream/instances-obj
-			this.CH = new ConceptHistory(this.distThresholdOption.getValue(), 
-										 this.topologyAttributeSubset, 
-										 this.distanceMetricOption.getChosenLabel(), 
+			String[] pretrainSets = this.arffToInitCHOption.getValue().split(";");
+			this.CH = new ConceptHistory(this.distThresholdOption.getValue(),
+										 this.topologyAttributeSubset,
+										 this.distanceMetricOption.getChosenLabel(),
 										 this.numberOfMatricesOption.getChosenLabel(),
-										 pretrainSets);   // pretraining sets for Mahalanobis distance matrix need to be specified manually by now
+										 pretrainSets);
 			if (disableTopologyLearnerOption.isSet()) this.topology = new Topology(this.topologyAttributeSubset, this.trainOnlineFlagOption.isSet());
 			else {
-				if (this.CH.computeSingleMatrix && this.CH.m_dist != null) this.topology = new Topology(this.topologyLearnerOption, 
-						this.topologyAttributeSubset, this.CH.m_dist, this.trainOnlineFlagOption.isSet()); 
-				else this.topology = new Topology(this.topologyLearnerOption, this.topologyAttributeSubset, this.trainOnlineFlagOption.isSet()); 
+				if (this.CH.computeSingleMatrix && this.CH.m_dist != null) this.topology = new Topology(this.topologyLearnerOption,
+						this.topologyAttributeSubset, this.CH.m_dist, this.trainOnlineFlagOption.isSet());
+				else this.topology = new Topology(this.topologyLearnerOption, this.topologyAttributeSubset, this.trainOnlineFlagOption.isSet());
 			}
-			// algorithm line 1
 			this.topology.resetLearningImpl();
 			if (this.initializeConceptHistoryOption.isSet()) initConceptHistory();
-
 		}
 		if (this.active == null) { // algorithm lines 2-3
 			// Init the ensemble.
@@ -665,7 +668,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 							0.65, // "Decision threshold for recurring concepts (-1 = threshold option disabled)."
 							false, // rememberConceptWindowOption?
 							!this.disableResizingOfAllWindowsOption.isSet() ? true : false,
-							this.windowResizePolicyOption.getValue()), // "Policy to update the size of the window. 0 in RCARF."
+							this.windowResizePolicyOption.getValue()),
 					null, // internalEvaluator window starts as NULL
 					1, // first active learner is being used already once
 					0); // no trained examples yet
@@ -685,21 +688,12 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	// WARNING AND DRIFT HANDLING
 
 	/**
-	 * This method implements all the actions that happen when the warning detection is enabled.
-	 * ---------------------------------------------------------------------
-	 * Some of the following lines of the GroCH algorithm are implemented here:
-	 * - Lines 7-10: Disable warnings after a certain period of time. False warnings handling at buffer W level
-	 * - Line 11: if (size(W) ð��� (ð�Ÿ�, ð���)) ->In warning window
-	 * - Line 12: Train the background classifier
-	 * - Line 13: Add instance to the buffer of instances during warning
+	 * Updates the background learner and warning buffer W while a warning window is active.
 	 *
-	 * The steps followed for this can be seen below:
-	 * - Step 1 Disable warning if a length threshold is reached - Lines 7-11
-	 * - Step 2 If the classifier is in the warning window, train the bkg classifier and add the current instance to W.
+	 * @param inst incoming training instance
 	 */
 	protected void trainDuringWarningImpl(Instance inst) {
 		// Step 1: Check if the warning window should be disabled (Lines 7-10)
-		// TODO: we could also disable warnings by using a signal to noise ratio variation of the overall classifier during warning
 		if (this.W.numInstances() > this.warningWindowSizeThresholdOption.getValue() || 
 				// If the detector supports warning zones, drifts should be in the warning zone.
 				(this.endOfWarningAfterWarningZoneOption.isSet() && 
@@ -731,20 +725,13 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			this.active.internalWindowEvaluator = null;
 			this.active.tmpCopyOfClassifier = null;
 			logConsole(2, "[Example " + this.instancesSeen + "] BKG AND TMP CLASSIFIERS AND INTERNAL WINDOW RESTARTED");
-			// Change 3 on 31/10/2020: if we reset the warning, we should train the topology with the last received examples. 
-			//  we should also train the active learner if it has not been trained during warning, to avoid hundreds of pointless drifts/warnings.
-			
 			for (int i = 0; i < this.W.size(); i++) {
 				Instance inst = this.W.get(i).copy();
 				if (!this.trainActiveOnWarnOption.isSet()) this.active.classifier.trainOnInstance(inst);
 				this.topology.trainOnInstanceImpl(inst);
 			}
-			// this below trains GNG with the W if relevant.
-
 		}
-		((GroCHChangeDetector) this.driftDetectionMethod).resetWarningDetector();  // TODO: check ASC 21/08/2020
-		
-		// TODO: W and isOnWarningWindow params could be embedded/merged with GroCHChangeDetector (isOnWarningWindow should be == warningZone)
+		((GroCHChangeDetector) this.driftDetectionMethod).resetWarningDetector();
 		this.W.delete(); // Lines 9 and 19 (it also initializes the object W)
 		this.isOnWarningWindow = false;
 		if (!startingWW) {
@@ -794,10 +781,8 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	}
 
 	protected void initConceptHistory() {
-		
-		// Load datasets into an array
-		String [] paths = this.arffToInitCHOption.getValue().split(";");	
-		if(paths[0] != "-1") {
+		String[] paths = this.arffToInitCHOption.getValue().split(";");
+		if (paths.length > 0 && !paths[0].trim().isEmpty() && !"-1".equals(paths[0].trim())) {
 			Instances [] datasets = new Instances[paths.length]; 
 			for (int i = 0; i < datasets.length; i++) datasets[i] = loadDataset(paths[i]);
 			
@@ -826,7 +811,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 								0.65, // "Decision threshold for recurring concepts (-1 = threshold option disabled)."
 								false, // rememberConceptWindowOption?
 								!this.disableResizingOfAllWindowsOption.isSet() ? true : false,
-								this.windowResizePolicyOption.getValue()), // "Policy to update the size of the window. 0 in RCARF."
+								this.windowResizePolicyOption.getValue()),
 						null, // internalEvaluator window starts as NULL
 						0,
 						0); // these learners pre-trained have never been used
@@ -835,11 +820,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 				int instancesSeen = 0;
 				for (; instancesSeen < datasets[datasetID].numInstances(); instancesSeen++) {
 					Instance inst = datasets[datasetID].get(instancesSeen);
-					// add to learner
-//					learner.getVotesForInstance(inst);  // only to use the evaluator (it may not be necessary) TODO: remove?
-					learner.trainOnInstance(inst); 
-					
-					// add to GNG
+					learner.trainOnInstance(inst);
 					top.trainOnInstanceImpl(inst);
 				}	
 				if(!this.trainOnlineFlagOption.isSet()) top.trainFromBuffer();
@@ -864,45 +845,44 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	}
 
 	private void logMeanDistancesBetweenPretrainedGroups() {
+		if (this.consoleLogLevelOption.getValue() < 2) {
+			return;
+		}
 		logConsole(2, "Computing distance between groups");
 		for (int i = 0; i < this.CH.size(); i++) {
 			for (int j = 0; j < this.CH.size(); j++) {
 				if (this.CH.distanceStrategy == null) {
-					System.out.println("Please, specify a distance metric for concept similarity.");
+					logConsole(2, "Please specify a distance metric for concept similarity.");
 					continue;
 				}
 				Instances pi = this.CH.get(i).getTopologyPrototypes();
 				Instances pj = this.CH.get(j).getTopologyPrototypes();
 				double dist = this.CH.distanceStrategy.distance(pi, pj);
-				System.out.printf("Mean " + this.CH.distanceMetric + " distance between groups " + i
-						+ " (size: " + pi.size() + ") and " + j
-						+ " (size: " + pj.size() + ") is %.3f%n", dist);
+				logConsole(2, String.format("Mean %s distance between groups %d (size: %d) and %d (size: %d) is %.3f",
+						this.CH.distanceMetric, i, pi.size(), j, pj.size(), dist));
 			}
 		}
 	}
 
 	protected Instances loadDataset(String pathToArff) {
 		WekaToSamoaInstanceConverter conv = new WekaToSamoaInstanceConverter();
-		BufferedReader reader;
-		Instances data = null;
-		try {
-			reader = new BufferedReader(new FileReader(pathToArff));
+		try (BufferedReader reader = new BufferedReader(new FileReader(pathToArff))) {
 			ArffReader arff = new ArffReader(reader);
 			weka.core.Instances staticDataset = arff.getData();
 			staticDataset.setClassIndex(staticDataset.numAttributes() - 1);
-			data = conv.samoaInstances(arff.getData());
-		} catch (FileNotFoundException e) {
-			e.printStackTrace();
+			return conv.samoaInstances(staticDataset);
 		} catch (IOException e) {
-			e.printStackTrace();
-		} return data;
+			throw new IllegalArgumentException("Failed to load ARFF dataset from path: " + pathToArff, e);
+		}
 	}
 	
 	
 	/**
 	 * Class that defines the properties of the drift type when switching the active classifier
 	 * */
-	public class ConceptDrift {
+	public class ConceptDrift implements Serializable {
+		
+		private static final long serialVersionUID = 1L;
 		
 		protected boolean falseAlarm;
 		protected boolean bkgDrift;
@@ -998,13 +978,12 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			
 			// Retrieval from CH
 			if (!this.disableRecurringDriftDetectionOption.isSet()) { // step 1: lines 29-31 of the algorithm
-				// Start retrieval from CH (TODO: W should only be used if warning detection is enabled. same for topologies?)
 			    if (this.CH.hasGroups()) groupsRetrieved = this.CH.findGroups(this.W, false, this.multiClusterOption.isSet());
 			    switchInfo = switchActiveClassifier(groupsRetrieved);
 			    if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getRetrievalFromCHEvent(switchInfo.getRetrievedGroupID()));  // this registers all retrievals (also in case of false alarms)
-			} else if (isEventLoggingEnabled() && this.logLevelOption.getValue() >= 1) {  // TODO: remove isEventLoggingEnabled() as a condition
+			} else if (isEventLoggingEnabled() && this.logLevelOption.getValue() >= 1) {
 				if(this.multiPassTopologyTrainingOption.isSet()) this.topology.trainUntilFulfillingStoppingCriteria();
-				if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getBkgDriftEvent());  // TODO. Refactor this logEvent function so it's inside of 'registerDrift' and not wrapping it
+				if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getBkgDriftEvent());
 			}
 			if (!switchInfo.isFalseAlarm()) insertionAndDrift(switchInfo, 
 					true & 
@@ -1012,45 +991,48 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 					(this.lastDriftDelta < this.insertionPeriodOption.getValue())); // Step 2
 			
 		} else {
-			// This forces Early drifts type 1 only (warning window small). This is done by forcing a BKG drift.
-			// Early drifts type 2 (not enough prototypes) may corrupt the Concept History. Thus, they shouldn't be forces.
 			if (this.forceEarlyDriftsOption.isSet()) {
-					logConsole(1, "EARLY_DRIFT_1 - NOT ENOUGH EXAMPLES DURING WARNING (" + this.W.size() + " in W)");
-					// If WW is 0, we initialize it to force the BKG drift.
-					if (this.W.numInstances() < 1 | this.alwaysResetWarningAtEarlyDriftOption.isSet()) {
-						initWarningWindow(); // a bkg learner and internal evaluators are created for comparison
-						// TODO: should I enable this? onl when num instances < 1
-						this.active.bkgLearner.classifier.trainOnInstance(inst); // train at least with 1
+				logConsole(1, "EARLY_DRIFT_1 - NOT ENOUGH EXAMPLES DURING WARNING (" + this.W.size() + " in W)");
+				if (this.W.numInstances() < 1 | this.alwaysResetWarningAtEarlyDriftOption.isSet()) {
+					initWarningWindow();
+					this.active.bkgLearner.classifier.trainOnInstance(inst);
+				}
+				groupsRetrieved.add(-1);
+				switchInfo = switchActiveClassifier(groupsRetrieved);
+				if (!switchInfo.isFalseAlarm()) {
+					insertionAndDrift(switchInfo, insertOnEarlyDriftOption.isSet());
+				}
+			} else if (!this.driftDetectionMethod.hasNativeWarningZone()) {
+				logConsole(1, "DRIFT TO BKG MODEL (Early drift on warning-less detector)");
+				if (!this.isOnWarningWindow || this.active.bkgLearner == null) {
+					initWarningWindow();
+					if (!this.trainAfterDriftEvaluationOption.isSet()) {
+						this.active.bkgLearner.classifier.trainOnInstance(inst);
 					}
-					assert groupsRetrieved.size() == 0;
-					groupsRetrieved.add(-1);
-				    switchInfo = switchActiveClassifier(groupsRetrieved);
-					if (!switchInfo.isFalseAlarm()) {
-						insertionAndDrift(switchInfo, insertOnEarlyDriftOption.isSet()); // Step 2  (just drift but not insertion if its a false alarm)
-					} // if it's a false alarm, it is registered already in switchActiveClassifier()
-			}
-			else {
-				if(this.W.numInstances() < this.minWSizeForDriftOption.getValue())
+				} else if (this.W.numInstances() == 0 && !this.trainAfterDriftEvaluationOption.isSet()) {
+					this.active.bkgLearner.classifier.trainOnInstance(inst);
+				}
+				registerBkgDrift();
+				switchInfo = new ConceptDrift(false, false, new HashMap<Integer, Double>(), -1, -1, true);
+				insertionAndDrift(switchInfo, this.insertOnEarlyDriftOption.isSet());
+			} else {
+				if (this.W.numInstances() < this.minWSizeForDriftOption.getValue()) {
 					logConsole(1, "EARLY_DRIFT_1 - NOT ENOUGH EXAMPLES DURING WARNING (" + this.W.size() + " in W)");
+				}
 				registerDriftFalseAlarm();
 				switchInfo.setFalseAlarm();
 			}
 		}
 		if (switchInfo.isFalseAlarm() && this.saveClassifiersOnFalseAlarmOption.isSet() && this.active.tmpCopyOfClassifier != null) {
-			logConsole(1, "FALSE ALARM ON DRIFT SIGNAL - RETAINING WARNING WINDOW");				
-			insertConceptToCH(switchInfo); // save tmp copy of active classifier to CH
+			logConsole(1, "FALSE ALARM ON DRIFT SIGNAL - RETAINING WARNING WINDOW");
+			insertConceptToCH(switchInfo);
 		}
-//		assert groupRetrieved == switchInfo.getRetrievedGroupID();
 		logConsole(2, "Pn size: " + this.topology.getNumberOfPrototypesCreated());
-		// Reset drift independently on both false alarm and actual drift cases.
 		this.driftDetectionMethod.resetAfterDrift(
 				((ChangeDetector) getPreparedClassOption(this.driftDetectionMethodOption)).copy());
 
 		this.newTopology = null;
 		logConsole(2, "Old topology size: " + this.topology.getPrototypes().size());
-		/*System.out.print("just after creation: ");
-		this.CH.printTopologies();
-		System.out.println();*/
 	}
 
 	protected void insertionAndDrift(ConceptDrift switchInfo, boolean insert) {
@@ -1061,9 +1043,8 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		logConsole(2, "OLD TOPOLOGY USED FOR INSERTION. NOW 'TRANSFER' OF EXAMPLES RECEIVED DURING WARNING.");
 		// Reset warning related params (but not the learners as these are used at the next step)
 		if (this.newTopology != null) this.topology = updateTopology(this.newTopology.clone(), this.W); // line 31
-		assert this.newTopology != null; // if this happens at any time, let's log it properly as above (commented out)
-		// 26-01-2021: line below commented out  (so we can see if what decreases performance is to train the WW after drift) // TODO: add option?
-		if (!this.trainOnlineFlagOption.isSet()) this.topology.trainFromBuffer();  // this trains GNG with the W if relevant.
+		assert this.newTopology != null;
+		if (!this.trainOnlineFlagOption.isSet()) this.topology.trainFromBuffer();
 		logConsole(2, "W HAS " + this.W.size() + " INSTANCES.");
 		logConsole(2, "Topology after drift has a size of: " + this.topology.getPrototypes().size());
 		logConsole(2, "Topology after drift has seen: " + this.topology.getInstancesSeenByLearner() + " examples.");
@@ -1072,10 +1053,10 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	}
 
 	/**
-	 * Method to handle insertions in the Concept History]
-	 * @param groupRetrieved: if any group has been retrieved (id!=-1), then don't insert to the same group.
-	 * @param activeImprovesBestRetrieved: only = True if the error of the active classifier in the internal evaluator 
-	 * 			is lower than the error for the best retrieved classifier (if any group was retrieved)
+	 * Inserts the pre-warning active classifier snapshot into the Concept History
+	 * when the topology meets the minimum prototype count and replacement conditions.
+	 *
+	 * @param retrievalProperties outcome of the Concept History retrieval and drift decision
 	 */
 	protected void insertConceptToCH(ConceptDrift retrievalProperties) {
 		
@@ -1106,11 +1087,10 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 						
 			// Move copy of active classifier made before warning to Concept History.
 			this.active.tmpCopyOfClassifier.setHistoryID(this.conceptsSeen++);
-			assert this.maxGroupSizeOption.getValue() == 1;  // please review all TODO's below for mas group size == 1. they need to be approached so the algorithm is ready
-			
-			// Only insert if the group differs
-			if (groupRetrieved != groupInserted || activeImprovesBestRetrieved || 
-					this.alwaysInsertClassifiersOption.isSet()) {  // TODO: alwaysInsertClassifiersOption not tested
+
+			// Only insert if the group differs or active improves retrieved
+			if (groupRetrieved != groupInserted || activeImprovesBestRetrieved ||
+					this.alwaysInsertClassifiersOption.isSet()) {
 				logConsole(2, "GROUP SIZE IS: " + this.CH.getConceptsFromGroup(groupInserted).size());
 				if (this.CH.getConceptsFromGroup(groupInserted).size() >= maxGroupSizeOption.getValue()){
 					logConsole(1, "GROUP MAX SIZE EXCEEDED in Group " + groupInserted + " (Size: " + this.CH.getConceptsFromGroup(groupInserted).size() + ")");
@@ -1186,31 +1166,21 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	
 	// DRIFT ACTIONS
 
-	/***
-	 * Register false alarm an update variables consequently
-	 * (both the active classifier and the ensemble topology will remain being the same)
+	/**
+	 * Registers a drift false alarm; both the active classifier and the active topology remain unchanged.
 	 */
 	protected boolean registerDriftFalseAlarm() {
-		if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getFalseAlarmEvent()); // TODO: refactor
-		
-		// Change 2 - 31/10/2020: in FA, we train the examples avoided during warning
-		// commented out on 14/01/2021: We should not do this till the warning window finishes and do this.W.delete() 
-		//                               or the topology and the active classifier will be trained twice with these examples.
+		if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getFalseAlarmEvent());
 		return true;
 	}
 
-	/***
-	 * Register recurring drift an update variables consequently
-	 * Copy the best recurring learner in the history group passed, and the topology of this group.
+	/**
+	 * Registers a recurring drift by copying the best historical learner and topology from the matched group.
 	 */
 	protected void registerRecurringDrift(Integer indexOfBestRanked, int historyGroup) {
 		if (isEventLoggingEnabled() && this.logLevel >= 0)
-			logEvent(getRecurringDriftEvent(indexOfBestRanked, historyGroup));  // TODO: refactor
+			logEvent(getRecurringDriftEvent(indexOfBestRanked, historyGroup));
 		this.active.bkgLearner = this.CH.copyConcept(historyGroup, indexOfBestRanked);
-		
-		// Change 1 - 31/10/2020: in RC, we train the examples during warning, which belong to the new context
-			// TODO otherwise, we train them before and after the drift, these examples will have 
-			//  gone to the inserted concept and also are onserted to the retrieved one...
 		for (int i = 0; i < this.W.size(); i++) {
 			this.active.bkgLearner.classifier.trainOnInstance(this.W.get(i));
 		}
@@ -1218,13 +1188,11 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		this.newTopology.resetId();
 	}
 
-	/***
-	 * Register background drift an update variables consequently
-	 * Pselected is a new P in case of background drift
+	/**
+	 * Registers a background drift and initializes a fresh topology for the incoming concept.
 	 */
 	protected void registerBkgDrift() {
-		// Register background drift
-		if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getBkgDriftEvent());  // TODO: refactor
+		if (isEventLoggingEnabled() && this.logLevel >= 0) logEvent(getBkgDriftEvent());
 		this.newTopology = this.topology.clone(); // line 30  (new Topology does not create a new object due to the meta class for the clusterer)
 		this.newTopology.resetId();
 		this.newTopology.resetLearningImpl(); // line 30
@@ -1265,10 +1233,10 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	 * the concept history. Then, we register background drift. Otherwise, a
 	 * recurring drift is the best option.
 	 *
-	 * @param historyGroup
-	 *
+	 * @param historyGroups candidate Concept History group IDs matching the warning window
+	 * @return drift decision summary
 	 */
-	protected ConceptDrift switchActiveClassifier(ArrayList<Integer> historyGroups) {  // TODO: refactor so false alarm is checked by an specific method
+	protected ConceptDrift switchActiveClassifier(ArrayList<Integer> historyGroups) {
 	    int indexOfBestRanked = -1;
 		double errorOfBestRanked = -1.0;
 		boolean activeImprovesRecurring = false;
@@ -1380,21 +1348,24 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 					groupRanking.put(auxConcept.getHistoryIndex(), result);
 					logConsole(2, "  Candidate from group " + historyGroup + " (id=" + auxConcept.getHistoryIndex() + ") has err=" + String.format("%.4f", result));
 
-					if (result < minErr){
+					if (result < minErr) {
 						logConsole(2, "  Candidate from group " + historyGroup + " improves min with err=" + String.format("%.4f", result));
 						minErr = result;
 						bestGroup = historyGroup;
 						bestGroupRanking = groupRanking;
 					}
 				}
-			}	
+			}
 		}
-		assert bestGroup != -1;
+		if (bestGroup == -1 && !relevantGroups.isEmpty()) {
+			bestGroup = relevantGroups.get(0);
+		}
 		logConsole(2, "The best group is: " + bestGroup + " with ranking: " + bestGroupRanking.toString());
 		return new GroupRank(bestGroup, bestGroupRanking);
 	}
 	
-	final class GroupRank {
+	final class GroupRank implements Serializable {
+	    private static final long serialVersionUID = 1L;
 	    private final int group;
 	    private final HashMap<Integer, Double> rank;
 
@@ -1601,9 +1572,9 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 				"N/A", 
 				"N/A", 
 				"N/A",
-				String.valueOf(this.topology.getInstancesSeenByLearner()),
-				String.valueOf(this.topology.getNumberOfPrototypesCreated()),
-				"DISABLED DUE TO COMPUTATIONAL COST"}; // String.valueOf(this.topology.getError())};
+				String.valueOf(this.topology.getExplicitlyFlushedInstancesSeen()),
+				String.valueOf(this.topology.getExplicitlyFlushedPrototypesCreated()),
+				"DISABLED DUE TO COMPUTATIONAL COST"};
 		return eventLog;
 	}
 	
@@ -1611,7 +1582,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	public String[] getInsertionToCHEvent(int groupId) {
 		logConsole(1, "INSERTION OF CLASSIFIER TO GROUP {" + groupId + "} of CH.");
 		
-		String[] eventLog = {  // TODO: improve the formatting of this log (it's from drift to BKG model + CH.classifiersKeySet)
+		String[] eventLog = {
 				String.valueOf(this.lastDriftOn), "INSERTION TO GROUP {"+groupId+"}", String.valueOf(0),
 				String.valueOf(this.active.evaluator.getPerformanceMeasurements()[1].getValue()),
 				this.driftDetectionMethodOption.getValueAsCLIString().replace("ADWINChangeDetector -a ", ""), // warning one
@@ -1633,7 +1604,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	public String[] getRetrievalFromCHEvent(int groupId) {
 		logConsole(1, "RETRIEVAL OF BEST CLASSIFIER FROM GROUP {" + groupId + "} OF CH");
 		
-		String[] eventLog = {  // TODO: improve the formatting of this log (it's from drift to BKG model + CH.classifiersKeySet)
+		String[] eventLog = {
 				String.valueOf(this.lastDriftOn), "RETRIEVAL FROM GROUP {"+groupId+"}", String.valueOf(0),
 				String.valueOf(this.active.evaluator.getPerformanceMeasurements()[1].getValue()),
 				this.driftDetectionMethodOption.getValueAsCLIString().replace("ADWINChangeDetector -a ", ""), // warning one
@@ -1664,28 +1635,25 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 				"N/A",
 				String.valueOf(this.CH.get(group).groupList.get(indexOfBestRankedInCH).historyIndex),
 				String.valueOf(this.CH.get(group).groupList.get(indexOfBestRankedInCH).createdOn),
-				String.valueOf(this.topology.getInstancesSeenByLearner()),
-			    String.valueOf(this.topology.getNumberOfPrototypesCreated()),
-				"DISABLED DUE TO COMPUTATIONAL COST"}; // String.valueOf(this.topology.getError())};
+				String.valueOf(this.topology.getExplicitlyFlushedInstancesSeen()),
+			    String.valueOf(this.topology.getExplicitlyFlushedPrototypesCreated()),
+				"DISABLED DUE TO COMPUTATIONAL COST"};
 		return eventLog;
 	}
 
 	public String[] getFalseAlarmEvent() {
-		/***
-		 * This method logs falses alarms, which are classified in three types: 
-		 * - Type 1: False alarm on drift. The error of the active classifier is lower or equal
-		 * 			  than the best from the CH and bkg in the current window.
-		 * - Type 2: Early drift 1: not enough instances received during the warning window. Drift and
-		 * 			  warning may have triggered simultaneously. 
-		 * - Type 3: Early drift 2: there may be more instances in the warning window than the minimum, but the clustering
-		 * 			  algorithm hasn't produced enough prototypes yet. 
-		 * 			  (TODO: AN ACTION MAY BE NEEDED IF THIS TYPE APPEARS FREQUENTLY).
+		/*
+		 * False alarms fall into three categories:
+		 * - Type 1: Active classifier error is lower than or equal to both CH and background learners.
+		 * - Type 2 (EARLY_DRIFT_1): Fewer instances in warning window W than minWSizeForDrift.
+		 * - Type 3 (EARLY_DRIFT_2): Fewer topology prototypes than minTopologySizeForDrift.
 		 */
 		String msg = "FALSE ALARM ON DRIFT SIGNAL";
-		if(this.W.numInstances() < this.minWSizeForDriftOption.getValue())
+		if (this.W.numInstances() < this.minWSizeForDriftOption.getValue()) {
 			msg = "EARLY_DRIFT_1 - NOT ENOUGH EXAMPLES DURING WARNING";
-		else if (this.topology.getNumberOfPrototypesCreated() < this.minTopologySizeForDriftOption.getValue())
+		} else if (this.topology.getExplicitlyFlushedPrototypesCreated() < this.minTopologySizeForDriftOption.getValue()) {
 			msg = "EARLY_DRIFT_2 - NOT ENOUGH PROTOTYPES";
+		}
 		
 		logConsole(1, "FALSE ALARM: " + msg);
 		String[] eventLog = { String.valueOf(this.lastDriftOn), msg,
@@ -1727,7 +1695,8 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	 * Inner class that represents a single tree member of the ensemble. It contains
 	 * some analysis information, such as the numberOfDriftsDetected,
 	 */
-	protected final class GroCHBaseLearner {
+	protected final class GroCHBaseLearner implements Serializable {
+		private static final long serialVersionUID = 1L;
 		public int indexOriginal;
 		public int timesUsed;
 		public long createdOn;
@@ -1789,7 +1758,6 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 
 
 
-		// TODO: have a think on how to propagate 
 		public GroCHBaseLearner(int indexOriginal, Classifier classifier, BasicClassificationPerformanceEvaluator evaluatorInstantiated,
 				long instancesSeen, boolean useDriftDetector, boolean isBackgroundLearner, boolean useRecurringLearner, boolean isOldLearner,
 				Window windowProperties, DynamicWindowClassificationPerformanceEvaluator bkgInternalEvaluator, int timesUsed, long cumInstTrained) {
@@ -1844,19 +1812,19 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			this.evaluator.reset();
 		}
 
-		public void trainOnInstance(Instance instance) { // Line 5: (x,y) ← next(S)
+		public void trainOnInstance(Instance instance) { // Line 5: (x,y) <- next(S)
 			this.instancesTrained++;
 			this.cumInstTrained++;
 			if (insertExamplesOnlyOption.isSet()) this.conceptBuffer.add(instance);
-			this.classifier.trainOnInstance(instance); // Line 6: ClassifierTrain(c, x, y) -> Train c on the current										// instance (x, y).
+			this.classifier.trainOnInstance(instance); // Line 6: ClassifierTrain(c, x, y)
 		}
 		
-		/** Method to be called when inserting to CH when insertExamplesOnlyOption*/
-		public void trainOnInstance(Instance instance, boolean insertBuffer) { // Line 5: (x,y) ← next(S)
+		/** Method called when replaying buffered examples into a Concept History learner. */
+		public void trainOnInstance(Instance instance, boolean insertBuffer) { // Line 5: (x,y) <- next(S)
 			this.instancesTrained++;
 			this.cumInstTrained++;
 			if (insertExamplesOnlyOption.isSet() & insertBuffer) this.conceptBuffer.add(instance);
-			this.classifier.trainOnInstance(instance); // Line 6: ClassifierTrain(c, x, y) -> Train c on the current										// instance (x, y).
+			this.classifier.trainOnInstance(instance); // Line 6: ClassifierTrain(c, x, y)
 		}
 
 		public void updateWeight(boolean correctlyClassified, double punishingFactor) { // different to DWM as there is no period 
@@ -1953,7 +1921,8 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		}
 	}
 
-	protected class Concept {
+	protected class Concept implements Serializable {
+		private static final long serialVersionUID = 1L;
 		protected int ensembleIndex; // position that it had in the ensemble when this supports many active classifiers.
 		protected int historyIndex; // id in concept history
 
@@ -1964,7 +1933,7 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		protected double errorBeforeWarning;
 
 		// Learner
-		public GroCHBaseLearner ConceptLearner;  // TODO: should this be a meta learner?
+		public GroCHBaseLearner ConceptLearner;
 
 		// Constructor
 		public Concept(GroCHBaseLearner ConceptLearner, long createdOn, double classifiedInstances, long instancesSeen) {
@@ -2058,118 +2027,188 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	 *  define a group of classifiers (a group of concepts). This is, there is an n to 1 relationship between prototypes (centers) to each group. 
 	 *  And each group contains n classifiers.
 	 * */
-	protected class Topology implements Cloneable {
+	protected class Topology implements Cloneable, Serializable {
 		
-		protected GNG learner; // TODO: this should be a meta class of cluster instead
-		protected Instances buffer; // this buffer works when the learner is disabled (if using all examples instead of topologies)
+		private static final long serialVersionUID = 1L;
+		protected GNG learner;
+		protected Instances buffer;
 		private Instance auxInst;
 		private int id;
-		private Integer [] attributeSubset;
+		private Integer[] attributeSubset;
 		private boolean useAttributeSubset;
-		private boolean trainsOnline;		
+		private boolean trainsOnline;
 		private ArrayList<Instance> offlineTrainingBuffer;
+		private long instancesAtLastExplicitFlush;
+		private int prototypesAtLastExplicitFlush;
+		private boolean hasExplicitlyFlushedOnce;
 		Instances subsetHeaders;
 		private boolean useMahalanobisObj;
-		private Attribute [] subsetAttributes;
+		private Attribute[] subsetAttributes;
 
 		public Topology(ClassOption topologyLearnerOption, Integer[] topologyAttributeSubset, MahalanobisDistanceSingleMatrix m_dist, boolean trainsOnline) {
-			this.learner = (GNG) getPreparedClassOption(topologyLearnerOption);  // TODO: make it a generic clustering algorithm (not casted as GNG)
-			this.id = (int) (Math.random() * 1000000);
+			this.learner = (GNG) getPreparedClassOption(topologyLearnerOption);
+			this.id = NEXT_TOPOLOGY_ID.getAndIncrement();
 			this.trainsOnline = trainsOnline;
-			if (topologyAttributeSubset[0] != -1) {
+			if (hasConfiguredAttributeSubset(topologyAttributeSubset)) {
 				this.attributeSubset = topologyAttributeSubset;
 				this.useAttributeSubset = true;
-			} else this.useAttributeSubset = false;
+			} else {
+				this.useAttributeSubset = false;
+			}
 			this.useMahalanobisObj = true;
-			this.learner.setMahalanobisDistObj(m_dist); // the underlying learner needs to implement this method
-			if (trainsOnline && !GroCH.this.multiPassTopologyTrainingOption.isSet()) {
+			this.learner.setMahalanobisDistObj(m_dist);
+			if (!GroCH.this.multiPassTopologyTrainingOption.isSet()) {
 				this.learner.setKeepReceivedPatterns(false);
 			}
 		}
-		
+
 		public void trainUntilFulfillingStoppingCriteria() {
-			// Train buffer first?
-			if (!this.trainsOnline) trainFromBuffer();
+			if (!this.trainsOnline) {
+				trainFromBuffer();
+			}
 			if (this.learner != null) {
-				this.learner.trainUntilFulfilled(); // method only implemented in GNG. this needs to be changed to use another learner.
-			}			
+				this.learner.trainUntilFulfilled();
+			}
 		}
 
 		public Topology(ClassOption topologyLearnerOption, Integer[] topologyAttributeSubset, boolean trainsOnline) {
-			this.learner = (GNG) getPreparedClassOption(topologyLearnerOption);  // TODO: make it a generic clustering algorithm (not casted as GNG)
-			this.id = (int) (Math.random() * 1000000);
+			this.learner = (GNG) getPreparedClassOption(topologyLearnerOption);
+			this.id = NEXT_TOPOLOGY_ID.getAndIncrement();
 			this.trainsOnline = trainsOnline;
-			if (topologyAttributeSubset[0] != -1) {
+			if (hasConfiguredAttributeSubset(topologyAttributeSubset)) {
 				this.attributeSubset = topologyAttributeSubset;
 				this.useAttributeSubset = true;
-			} else this.useAttributeSubset = false;
-			if (trainsOnline && !GroCH.this.multiPassTopologyTrainingOption.isSet()) {
+			} else {
+				this.useAttributeSubset = false;
+			}
+			if (!GroCH.this.multiPassTopologyTrainingOption.isSet()) {
 				this.learner.setKeepReceivedPatterns(false);
 			}
 		}
-		
+
 		public Topology(Integer[] topologyAttributeSubset, boolean trainsOnline) {
 			logConsole(2, "Creating topology container without learner.");
 			this.learner = null;
 			this.trainsOnline = trainsOnline;
-			this.id = (int) (Math.random() * 1000000);
-			if (topologyAttributeSubset[0] != -1) {
+			this.id = NEXT_TOPOLOGY_ID.getAndIncrement();
+			if (hasConfiguredAttributeSubset(topologyAttributeSubset)) {
 				this.attributeSubset = topologyAttributeSubset;
 				this.useAttributeSubset = true;
-			} else this.useAttributeSubset = false;		}
+			} else {
+				this.useAttributeSubset = false;
+			}
+		}
 
 		protected void resetId() {
-			this.id = (int) (Math.random() * 1000000);
+			this.id = NEXT_TOPOLOGY_ID.getAndIncrement();
 		}
-		
+
 		protected void resetLearningImpl() {
-			if(!this.trainsOnline) this.offlineTrainingBuffer = new ArrayList<Instance>();
-			if (this.learner != null) this.learner.resetLearningImpl();
-			else if (this.buffer != null && this.buffer.numInstances() > 0) this.buffer.delete();
+			if (!this.trainsOnline) {
+				this.offlineTrainingBuffer = new ArrayList<Instance>();
+			}
+			this.instancesAtLastExplicitFlush = 0L;
+			this.prototypesAtLastExplicitFlush = 0;
+			this.hasExplicitlyFlushedOnce = false;
+			if (this.learner != null) {
+				this.learner.resetLearningImpl();
+			} else if (this.buffer != null && this.buffer.numInstances() > 0) {
+				this.buffer.delete();
+			}
 		}
-		
+
+		private void flushBufferChunk() {
+			if (this.offlineTrainingBuffer == null || this.offlineTrainingBuffer.isEmpty()) {
+				return;
+			}
+			if (this.learner != null) {
+				for (int i = 0; i < this.offlineTrainingBuffer.size(); i++) {
+					this.learner.trainOnInstanceImpl(this.offlineTrainingBuffer.get(i));
+				}
+			} else {
+				for (int i = 0; i < this.offlineTrainingBuffer.size(); i++) {
+					Instance buffered = this.offlineTrainingBuffer.get(i);
+					if (this.buffer == null) {
+						this.buffer = new Instances((buffered.copy()).dataset());
+						this.buffer.delete();
+					}
+					this.buffer.add(buffered);
+				}
+			}
+			this.offlineTrainingBuffer.clear();
+		}
+
 		public void trainOnInstanceImpl(Instance inst) {
 			Instance trainingInstance = inst.copy();
-			if (this.useAttributeSubset) trainingInstance = applyAttributeSubset(trainingInstance);
-			if (this.auxInst == null) {
-				this.auxInst = trainingInstance.copy(); // Aux variable for conversions
-				if (this.useMahalanobisObj) this.learner.setAuxInstance(trainingInstance.copy());
+			if (this.useAttributeSubset) {
+				trainingInstance = applyAttributeSubset(trainingInstance);
 			}
-			
+			if (this.auxInst == null) {
+				this.auxInst = trainingInstance.copy();
+				if (this.useMahalanobisObj && this.learner != null) {
+					this.learner.setAuxInstance(trainingInstance.copy());
+				}
+			}
+
 			if (!this.trainsOnline) {
-				if (this.offlineTrainingBuffer == null) this.offlineTrainingBuffer = new ArrayList<Instance>();//new Instances ((trainingInstance.copy()).dataset());
+				if (this.offlineTrainingBuffer == null) {
+					this.offlineTrainingBuffer = new ArrayList<Instance>();
+				}
 				this.offlineTrainingBuffer.add(trainingInstance);
+				int maxBuf = GroCH.this.maxTopologyBufferOption.getValue();
+				if (maxBuf > 0
+						&& !GroCH.this.multiPassTopologyTrainingOption.isSet()
+						&& this.learner != null
+						&& this.offlineTrainingBuffer.size() >= maxBuf) {
+					flushBufferChunk();
+				}
 			} else {
 				if (this.learner != null) {
 					this.learner.trainOnInstanceImpl(trainingInstance);
 				} else {
-					// DEPRECATED BUFFER
-					assert false; // raise an exception if the code reaches here as this is a deprecated feature
-					if (this.buffer == null) this.buffer = new Instances ((trainingInstance.copy()).dataset());
-					this.buffer.add(trainingInstance);  
-					// TODO: 04-02-2020: The row above delays the whole algorithm. 
-					//		 It may need to be improved performance wise (converting it to instances/matrix at a later stage).
+					if (this.buffer == null) {
+						this.buffer = new Instances((trainingInstance.copy()).dataset());
+						this.buffer.delete();
+					}
+					this.buffer.add(trainingInstance);
 				}
 			}
 		}
-		
+
 		public void trainFromBuffer() {
-			logConsole(2, "THE BUFFER HAS " + this.offlineTrainingBuffer.size() + " INSTANCES.");
-			for (int i = 0; i < this.offlineTrainingBuffer.size(); i++) {
-				this.learner.trainOnInstanceImpl(this.offlineTrainingBuffer.get(i));
-			}
-			logConsole(2, "Trained with " + this.offlineTrainingBuffer.size() + " examples");
+			int pending = (this.offlineTrainingBuffer != null) ? this.offlineTrainingBuffer.size() : 0;
+			logConsole(2, "THE BUFFER HAS " + pending + " INSTANCES.");
+			flushBufferChunk();
+			logConsole(2, "Trained with " + pending + " examples");
 			this.offlineTrainingBuffer = new ArrayList<Instance>();
+			this.hasExplicitlyFlushedOnce = true;
+			this.instancesAtLastExplicitFlush = getInstancesSeenByLearner();
+			this.prototypesAtLastExplicitFlush = getNumberOfPrototypesCreated();
 		}
-	
+
 		protected int getNumberOfPrototypesCreated() {
-			if (this.learner != null) return  ((GNG) this.learner).getNumberOfPrototypesCreated();
-			else if (this.buffer == null) return 0;
-			else {
-				System.out.println("Warning: As the topology learner is disabled, "
-						+ "the number returned corresponds to examples rather than prototypes");
+			if (this.learner != null) {
+				return this.learner.getNumberOfPrototypesCreated();
+			} else if (this.buffer == null) {
+				return 0;
+			} else {
+				logConsole(2, "Warning: topology learner disabled; returning buffered instance count instead of prototypes.");
 				return this.buffer.numInstances();
 			}
+		}
+
+		protected int getExplicitlyFlushedPrototypesCreated() {
+			if (this.trainsOnline) {
+				return getNumberOfPrototypesCreated();
+			}
+			return this.hasExplicitlyFlushedOnce ? this.prototypesAtLastExplicitFlush : 0;
+		}
+
+		protected long getExplicitlyFlushedInstancesSeen() {
+			if (this.trainsOnline) {
+				return getInstancesSeenByLearner();
+			}
+			return this.hasExplicitlyFlushedOnce ? this.instancesAtLastExplicitFlush : 0L;
 		}
 		
 		protected Instances prototypesToUnsupervisedInstances(ArrayList<GUnit> tmpPrototypes) {
@@ -2249,59 +2288,54 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	    		} else {
 	    			cloned.offlineTrainingBuffer = new ArrayList<Instance>();
 	    		}
+	    		cloned.instancesAtLastExplicitFlush = this.instancesAtLastExplicitFlush;
+	    		cloned.prototypesAtLastExplicitFlush = this.prototypesAtLastExplicitFlush;
+	    		cloned.hasExplicitlyFlushedOnce = this.hasExplicitlyFlushedOnce;
 	    		return cloned;
 			} catch (CloneNotSupportedException e) {
-				e.printStackTrace();
-			} return null;
+				throw new AssertionError(e);
+			}
 		}
-		
-		/*
-		 * This method reduces the feature set for a given instance.
-		 * */
-	  	 @SuppressWarnings("null")
-		 private Instance applyAttributeSubset(Instance inst) { 
-		    // 1. Iterate through attributes according to the subset and modify instance
+
+		private Instance applyAttributeSubset(Instance inst) {
 			double classValueAux = inst.classValue();
 			Instances subSetHeadersAux = new Instances(inst.dataset());
-			int [] v_pos = new int [(this.attributeSubset.length + 1)];
-			Attribute [] v_att = new Attribute [(this.attributeSubset.length + 1)]; 
-			double [] v_val = new double [(this.attributeSubset.length+ 1)];
+			int[] v_pos = new int[this.attributeSubset.length + 1];
+			Attribute[] v_att = new Attribute[this.attributeSubset.length + 1];
+			double[] v_val = new double[this.attributeSubset.length + 1];
 			for (int j = 0; j <= this.attributeSubset.length; j++) {
 				v_pos[j] = j;
 				if (j < this.attributeSubset.length) {
-					if(this.attributeSubset[j] == inst.classIndex()) {
-						System.out.println("ISSUE FOUND! Label included as part of the feature subset, "
-								+ "and therefore this attribute is duplicated!");
-						v_val[j] = (Double) null;
-						v_att[j] = null;
-					} else if (this.attributeSubset[j] > inst.classIndex())
-						System.out.println("ISSUE FOUND! Out of range in feature subset. "
-								+ "At least one of the specified indexed attributes point to an  attribute that does not exist!");
-					else {
-						v_val[j] = inst.value(this.attributeSubset[j]);  // we may need to change this to names..
-						v_att[j] = inst.attribute(this.attributeSubset[j]);	
+					int attrIdx = this.attributeSubset[j];
+					if (attrIdx >= 0 && attrIdx < inst.classIndex()) {
+						v_val[j] = inst.value(attrIdx);
+						v_att[j] = inst.attribute(attrIdx);
+					} else {
+						throw new IllegalArgumentException(
+								"Invalid topology attribute index " + attrIdx + " (classIndex=" + inst.classIndex() + ")");
 					}
 				} else {
 					v_val[j] = inst.classValue();
 					v_att[j] = inst.classAttribute();
 				}
-			} inst = new InstanceImpl(1, v_val, v_pos, v_pos.length);
-			
-			// 2. Modify headers of dataset (TODO: do this only once and send the dataset each time an object is created, or/and to the CH once) 
+			}
+			inst = new InstanceImpl(1, v_val, v_pos, v_pos.length);
+
 			if (this.subsetHeaders == null) {
 				this.subsetHeaders = subSetHeadersAux;
-				this.subsetHeaders.setAttributes(v_att);  
-				this.subsetHeaders.setClassIndex(v_att.length - 1); 
+				this.subsetHeaders.setAttributes(v_att);
+				this.subsetHeaders.setClassIndex(v_att.length - 1);
 				this.subsetAttributes = v_att;
 			}
-			inst.setDataset(subsetHeaders);  // add this. to topologyDataset
-			inst.setClassValue(inst.numAttributes() - 1, classValueAux);  
+			inst.setDataset(this.subsetHeaders);
+			inst.setClassValue(inst.numAttributes() - 1, classValueAux);
 			return inst;
 		}
 	}
 
 	
-	protected class Group {
+	protected class Group implements Serializable {
+		private static final long serialVersionUID = 1L;
 		int id;
 		Topology conceptCluster;
 		public ConcurrentHashMap<Integer, Concept> groupList; // List of concepts per group
@@ -2379,8 +2413,9 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	/***
 	 * Static and concurrent for all DTs that run in parallel Concept_history = (list of concept_representations)
 	 */
-	protected class ConceptHistory {
+	protected class ConceptHistory implements Serializable {
 		
+		private static final long serialVersionUID = 1L;
 		boolean useTopologyAttributeSubset;
 		Integer [] topologyAttributeSubset; 
 		double maxDistanceThreshold;
@@ -2406,8 +2441,8 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			this.distanceMetric = distanceMetric;
 			this.computeSingleMatrix = matrixModality.equals("1 matrix only");
 			boolean hasPretrain = preTrainDatasetPaths != null && preTrainDatasetPaths.length > 0
-					&& !"-1".equals(preTrainDatasetPaths[0]);
-			if (this.topologyAttributeSubset.length > 1 && this.topologyAttributeSubset[0] != -1) {
+					&& !preTrainDatasetPaths[0].trim().isEmpty() && !"-1".equals(preTrainDatasetPaths[0].trim());
+			if (hasConfiguredAttributeSubset(this.topologyAttributeSubset)) {
 				this.useTopologyAttributeSubset = true;
 				if (this.computeSingleMatrix && hasPretrain) this.m_dist = new MahalanobisDistanceSingleMatrix(preTrainDatasetPaths, this.topologyAttributeSubset);
 			} else {
@@ -2416,18 +2451,17 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 			if (this.distanceMetric.equals("Euclidean")) {
 				this.distanceStrategy = new EuclideanConceptDistance(this.debugNN);
 			} else if (this.distanceMetric.equals("Mahalanobis")) {
-				this.distanceStrategy = this.computeSingleMatrix ? this.m_dist : new PerGroupMahalanobisDistance();
+				this.distanceStrategy = (this.computeSingleMatrix && this.m_dist != null)
+						? this.m_dist
+						: new PerGroupMahalanobisDistance();
 			}
 		}
-		
 
 		public void printTopologies() {
 			for (Group g : this.history.values()) {
-				System.out.println("*******************");
-				System.out.println("Learner ID: "+g.getConceptCluster().getLearnerId());
-				System.out.println("TOP ID: "+g.getConceptCluster().id);
-				System.out.println(g.getTopologyPrototypes().numInstances()+" prototypes in group "+g.getID());
-				System.out.println("*******************");
+				logConsole(2, "Learner ID: " + g.getConceptCluster().getLearnerId()
+						+ ", TOP ID: " + g.getConceptCluster().id
+						+ ", prototypes in group " + g.getID() + ": " + g.getTopologyPrototypes().numInstances());
 			}
 		}
 		
@@ -2467,16 +2501,17 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		 * 		add window size and last error of current classifier on warning.
 		 * - 3 Otherwise, initialize a new internal evaluator for the concept
 		 *
-		 * @parameter ePos: base classifier on a given ensemble position
-		 * @parameter lastError of the above-mentioned base classifier
+		 * @param ensemblePos ensemble index of the base classifier
+		 * @param ePos base classifier wrapper
+		 * @param lastError error of the base classifier prior to warning onset
 		 */
 		public void increaseNumberOfWarnings(int ensemblePos, GroCHBaseLearner ePos, double lastError) {
 			this.classifiersOnWarning.put(ePos.indexOriginal, true);
 			
 			Window ePW = ePos.windowProperties;
 			if (history != null && history.size() > 0) {
-				// This adds it as an applicable concept to all the groups, as we don't know its group yet
-				for (int historyGroup : history.keySet()) { // TODO: see in method decreaseNumberOfWarnings
+				// Register as an active warning comparison across all Concept History groups
+				for (int historyGroup : history.keySet()) {
 					for (Concept learner : history.get(historyGroup).groupList.values()) {
 						if (learner.getInternalEvaluator() != null) { // Step 2
 							logConsole(2, "ADDING VALUES TO INTERNAL EVALUATOR OF CONCEPT "+learner.historyIndex+" IN POS "+ePos.indexOriginal);
@@ -2491,19 +2526,16 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 		}
 		
 		/**
-		 * This method decreases the amount of warnings in concept history and from evaluators
-		 * */
+		 * Decrements active warning tracking in the Concept History and clears unused internal evaluators.
+		 */
 		public void decreaseNumberOfWarnings(int ensemblePos) {
 			this.classifiersOnWarning.put(ensemblePos, false);
 			if (this.history != null && this.history.size() > 0) {
-				// This adds it as an applicable concept to all the groups, as we don't know its group yet (the term 'applicable concepts' is only relevant if there is more than 1 base classfiers.)
-				// TODO: performance improvement: can we have only internal evaluators between classifiers inside a given group and not across groups?
 				for (int historyGroup : history.keySet()) {
 					for (Concept learner : this.history.get(historyGroup).values()) {
-						// TODO: performance improvement: can we use use oldGroup instead of historyGroup? (then change it also when increasing warnings)
 						if (learner.getInternalEvaluator() != null && learner.getInternalEvaluator().containsIndex(ensemblePos)) {
 							learner.deleteModelFromInternalEvaluator(ensemblePos);
-							if (learner.getAmountOfApplicableModels() == 0) learner.setInternalEvaluator(null);  // TODO: implement this in RCARF & Evolving RCARF once tested
+							if (learner.getAmountOfApplicableModels() == 0) learner.setInternalEvaluator(null);
 						}
 					}
 				}
@@ -2701,7 +2733,8 @@ public class GroCH extends AbstractClassifier implements MultiClassClassifier, C
 	
 
 	/** Window-related parameters for classifier internal comparisons during the warning window */
-	protected class Window {
+	protected class Window implements Serializable {
+		private static final long serialVersionUID = 1L;
 		int windowSize;
 		int windowDefaultSize;
 		int windowIncrements;

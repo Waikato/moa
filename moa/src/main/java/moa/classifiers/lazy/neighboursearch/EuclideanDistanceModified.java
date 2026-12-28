@@ -1,4 +1,8 @@
 /*
+ *    EuclideanDistanceModified.java
+ *
+ *    @author Andres L. Suarez-Cetrulo
+ *
  *    Licensed under the Apache License, Version 2.0 (the "License");
  *    you may not use this file except in compliance with the License.
  *    You may obtain a copy of the License at
@@ -10,8 +14,8 @@
  *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *    See the License for the specific language governing permissions and
  *    limitations under the License.
+ *
  */
-
 package moa.classifiers.lazy.neighboursearch;
 
 import com.yahoo.labs.samoa.instances.Instance;
@@ -19,8 +23,11 @@ import com.yahoo.labs.samoa.instances.Instances;
 
 /**
  * Extension of MOA's {@link EuclideanDistance} that optionally includes the
- * class attribute in the distance calculation (used for joint feature+class
- * concept topology comparison).
+ * class attribute in the distance calculation for joint feature-and-class
+ * concept topology comparison.
+ *
+ * @author Andres L. Suarez-Cetrulo
+ * @version $Revision: 1 $
  */
 public class EuclideanDistanceModified extends EuclideanDistance {
 
@@ -40,7 +47,8 @@ public class EuclideanDistanceModified extends EuclideanDistance {
 
     public double distanceWithClass(Instance first, Instance second, double cutOffValue, boolean useClass) {
         double distance = 0;
-        int firstI, secondI;
+        int firstI;
+        int secondI;
         int firstNumValues = first.numValues();
         int secondNumValues = second.numValues();
         int numAttributes = m_Data.numAttributes();
