@@ -26,7 +26,7 @@ before the class was renamed from `PLASTICRegressor`.
 | `analysis/select_baselines.py` | Selects the best configuration of BRIM and each baseline (average rank of adjusted R²), writes `configs/main_methods.tsv` and `configs/ablation_variants.tsv` |
 | `analysis/tuning_tables.py` | Per tuning stream: adjusted R² and wall time, with ranks, of the most accurate, the fastest and the selected configuration of each method (`paper/tables/tuning_{best_r2,best_time,selected}.tex`, `results/summary/tuning_*.csv`) |
 | `scripts/run_ensemble_tuning.sh`, `scripts/ensemble_tune_job.sh` | Tuning of the base learners (FIMT-DD, BRIM) inside OzaBag and SGBR on the 10 streams of `configs/ensemble_tuning_datasets.txt` |
-| `configs/ensemble_tuning/*.tsv` | Ensemble tuning grids: OzaBag and SGBR × FIMT-DD (27 configurations) and BRIM (18) |
+| `configs/ensemble_tuning/*.tsv` | Ensemble tuning grids: OzaBag and SGBR × FIMT-DD (27 configurations) and BRIM (2,187) |
 | `analysis/select_ensembles.py` | Selects the base learner of each ensemble, writes `configs/ensemble_methods.tsv` |
 | `scripts/run_ensemble.sh` | Ensemble experiments (BRIM as a base learner) on the 16 streams |
 | `SGBT.md` | SGBT classification experiment (BRIM as the base learner of SGBT; not in the paper): its runner, scripts, configs, results and run notes |
@@ -50,8 +50,8 @@ before the class was renamed from `PLASTICRegressor`.
 
 ## Requirements
 
-- JDK 17 or newer (the results were produced with OpenJDK 26.0.1) and Maven (the MOA dependencies must be in the local
-  Maven repository, as the build runs offline: `mvn -o`).
+- JDK 17 or newer (the results were produced with OpenJDK 21, those from the Apple M5 Pro with 26.0.1) and Maven (the MOA
+  dependencies must be in the local Maven repository, as the build runs offline: `mvn -o`).
 - The SizeOf agent `sizeofag-1.1.0.jar` (also in `~/.m2/repository/com/github/fracpete/sizeofag/1.1.0/`).
   On recent JDKs the agent needs the `--add-opens` options of `scripts/env.sh`; without them it silently undercounts.
 - Python 3 with numpy, scipy, pandas, matplotlib and critdd (`pip install critdd`; 2-D CD diagrams), and `pdftoppm`
@@ -156,8 +156,11 @@ the main and ensemble experiments have one 2-D diagram each (critdd's `Diagrams`
 Shaffer groups instead of critdd's own Wilcoxon-Holm tests.
 
 Wall times depend on the machine and its load; each run uses its own JVM and the runs of an experiment are sequential.
-The results in `results/raw/` were produced on an Apple M5 Pro (15 cores, 24 GB RAM, macOS), 29 Oct to 1 Nov 2026: the
-tuning with 16 parallel jobs, then the main experiments and the ablation one run at a time, at different times.
+The results in `results/raw/` were produced on Linux servers with a 10-core Intel Xeon W-2255 (20 threads, 125 GB RAM)
+and OpenJDK 21, except for the motivating experiment (`trace*.csv`) and the runs with default configurations
+(`main_default_*.csv`). Those were made on an Apple M5 Pro (15 cores, 24 GB RAM, macOS) with OpenJDK 26.0.1, so their
+wall times are not comparable with the others. The single-tree experiments ran from 29 Oct to 1 Nov 2026: the tuning
+with 16 parallel jobs, then the main experiments and the ablation one run at a time, at different times.
 
 ## Methods
 
@@ -177,7 +180,7 @@ stream. The selection also writes `configs/ablation_variants.tsv` from the selec
 | BRIM | `-g` {50, 200, 500} × `-c` {1e-2, 1e-4, 1e-7} × re-evaluation period `-R` {200, 2000, 20000} × attributes per inner node `-k` {2, 3, 5} × quantization radius `-q` {0.125, 0.25, 0.5} × maximum depth `-D` {5, 10, 20} × maximum branch length `-B` {2, 3, 5} (2,187 configurations, all with re-evaluation after a drift, `-V`; adaptive leaves, drift detection and the 32 MB budget at their defaults) | `trees.BRIMRegressor -g 500 -c 0.01 -R 200 -k 5 -q 0.125 -D 20 -B 3 -V` |
 | FIMT-DD | `-g` {50, 200, 500} × `-c` {1e-2, 1e-4, 1e-7} × leaves {perceptron `-l 0.02`, perceptron `-l 0.002`, mean `-e`} | `trees.FIMTDD -g 200 -c 0.01 -e` |
 | ORTO | `-g` {50, 200, 500} × the same leaves × `-o` {average, bestTree} | `trees.ORTO -g 500 -e -o average` |
-| AMRules | `-g` {50, 200, 500} × `-L` {Adaptive, Mean, Perceptron}MultiTargetRegressor × ordered/unordered (`-U`) | `rules.AMRulesRegressor -g 50` |
+| AMRules | `-g` {50, 200, 500} × `-L` {Adaptive, Mean, Perceptron}MultiTargetRegressor × ordered/unordered (`-U`) | `rules.AMRulesRegressor -g 200 -L moa.classifiers.rules.multilabel.functions.AdaptiveMultiTargetRegressor` (MOA's default) |
 | SGT | `-G` {50, 200, 500} × `-C` {1e-2, 1e-4, 1e-6} × warm start `-W` {100, 1000} | `trees.StochasticGradientTree -G 50 -C 0.01 -W 100` |
 
 The results of the baselines with MOA's default parameters are kept in `results/raw/main_default_baselines.csv`.
@@ -186,17 +189,17 @@ Ensembles (`configs/ensemble_methods.tsv`), BRIM as a base learner instead of FI
 (`meta.StreamingGradientBoostedRegression`: 10 boosting steps, each an OzaBag with 10 members, learning rate 1), the
 structure of SGBR's defaults. Only the base learner is tuned, inside each ensemble, on the ablation streams except hyperA
 (`configs/ensemble_tuning_datasets.txt`; hyperA is the most expensive with SGBR) with seeds
-1–3: FIMT-DD over the grid of the single-tree tuning, BRIM over `-g` {50, 200, 500} × `-c` {1e-2, 1e-4, 1e-7} × leaves
-{adaptive, mean `-e`}. The `-1MB` variants limit each BRIM member to 1 MB (`-m 1000000`).
+1–3, over its grid of the single-tree tuning (FIMT-DD: 27 configurations, BRIM: 2,187). The `-1MB` and `-100KB` variants
+limit each BRIM member to 1 MB and 100 KB (`-m`), and the `-noV` variants do not re-evaluate the splits after a drift.
 
 The ensemble experiments are much more expensive than the others (SGBR trains 100 trees) and run on a server
 (`scripts/build.sh`, then `scripts/deploy.sh <user@host> <dir> RDatasets`), with the settings of all experiments
 (see [Run settings](#run-settings)):
 
-- Tuning (2,700 runs): `PARALLEL=8 scripts/run_ensemble_tuning.sh`; a run is stopped after `TUNING_TIME_LIMIT` (20 minutes)
+- Tuning (132,840 runs): `PARALLEL=8 scripts/run_ensemble_tuning.sh`; a run is stopped after `TUNING_TIME_LIMIT` (20 minutes)
   and ranks last on its dataset. `GRIDS` and `SEEDS` select a subset, e.g., to split the tuning across machines
   (`GRIDS="sgbr_brim" SEEDS="1"`).
-- Final runs (288 runs): `scripts/run_ensemble.sh` runs them sequentially, as the main experiments, so that wall times
+- Final runs (480 runs): `scripts/run_ensemble.sh` runs them sequentially, as the main experiments, so that wall times
   are comparable; `PARALLEL=n` runs n jobs (one per dataset and seed, largest datasets first) and merges their files
   (`results/raw/ensemble_parts/`) into `results/raw/ensemble.csv`. A run is stopped after `FINAL_TIME_LIMIT` (3 hours).
 
@@ -227,9 +230,10 @@ replaces the tuned one, e.g., `-k 0`):
 | no-clipping | `-C` | Clipping of the perceptron inputs and errors |
 | no-drift-detection | `-u` | Drift detection and background trees |
 | no-guarded-replacement | `-I` | Guarded replacement (replace at once on a drift, as ARF) |
+| no-drift-reevaluation | without `-V` | Re-evaluation of the splits after a drift |
 | no-attribute-subset | `-k 0` | Attribute subsetting at inner nodes (monitor all attributes) |
 | no-restructuring | `-B 1` | Restructuring (EFDT-style: replace the subtree) |
-| no-reevaluation | `-R 2000000000` | Re-evaluation of inner nodes (Hoeffding-tree style) |
+| no-reevaluation | `-R 2000000000`, without `-V` | Re-evaluation of inner nodes (Hoeffding-tree style) |
 | multiway-nominal | `-M` | Binary splits on nominal attributes (multiway instead) |
 
 ## BRIM options
