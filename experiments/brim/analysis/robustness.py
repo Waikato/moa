@@ -175,14 +175,15 @@ def main():
 
     heading("3. Equal tuning budget: BRIM tuned on a random subset of its grid (LOSO), against LOSO baselines")
     m_b, grid_b = tuned["BRIM"]
-    budget_rows = []
+    budget_rows, r_budget = [], {}
     for budget in [18, 27, 81]:
-        avg, first = [], []
+        draws, avg, first = [], [], []
         for _ in range(DRAWS):
             cfgs = list(rng.choice(grid_b, size=budget, replace=False))
             tab = loso.copy()
             tab["BRIM"] = [m_b.loc[s, select(m_b, [x for x in TUNING if x != s], cfgs)] for s in TUNING]
             rr = ranks(tab).mean()
+            draws.append(rr)
             avg.append(rr["BRIM"])
             first.append(rr["BRIM"] < rr[BASELINES].min())
         avg = np.array(avg)
@@ -191,6 +192,8 @@ def main():
         print(f"budget {budget:3d}: BRIM average rank among the 5 methods on the 10 tuning streams: median "
               f"{np.median(avg):.2f}, 5-95% [{np.percentile(avg, 5):.2f}, {np.percentile(avg, 95):.2f}]; "
               f"best of the 5 methods in {100 * np.mean(first):.1f}% of {DRAWS} draws")
+        r_budget[budget] = pd.DataFrame(draws).median()
+        print("            median average rank of each method:", r_budget[budget].round(2).to_dict())
     pd.DataFrame(budget_rows).to_csv(os.path.join(SUMMARY, "robustness_budget.csv"), index=False)
 
     heading("4. Untuned BRIM (default configuration) against the tuned baselines")
@@ -299,6 +302,8 @@ def main():
     geo_time = {c: geo(tim[c]) for c in tim.columns}
     pr = pairs.set_index(["variant", "measure", "baseline"])
     r_all, r_ho, r_loso = ranks(adj[five]).mean(), ranks(adj.loc[HELD_OUT, five]).mean(), ranks(heldout_values).mean()
+    r_equal = r_budget[18]
+    assert np.allclose(r_equal, r_budget[27]), "the table has one equal-budget column for 18 and 27 configurations"
 
     def mark(variant, measure, baseline):
         row = pr.loc[(variant, measure, baseline)]
@@ -306,24 +311,26 @@ def main():
             return ""
         return r"$^{\ast}$" if row["better"] > row["worse"] else r"$^{\dagger}$"
 
-    lines = [r"\begin{tabular}{lrrrrrrr}", r"\toprule",
-             r" & \multicolumn{3}{c}{Avg.\ rank of $\bar R^2$} & \multicolumn{2}{c}{\brim{} vs.\ method} & Mem. & Time \\",
-             r"\cmidrule(lr){2-4} \cmidrule(lr){5-6}",
-             r"Method & all & held-out & LOSO & W/L & $p$ & (KB) & (s) \\", r"\midrule"]
+    lines = [r"\begin{tabular}{lrrrrrrrr}", r"\toprule",
+             r" & \multicolumn{4}{c}{Avg.\ rank of $\bar R^2$} & \multicolumn{2}{c}{\brim{} vs.\ method} & & \\",
+             r"\cmidrule(lr){2-5} \cmidrule(lr){6-7}",
+             r" & & held- & & equal & & & Mem. & Time \\",
+             r"Method & all & out & LOSO & budget & W/L & $p$ & (KB) & (s) \\", r"\midrule"]
     for m_ in BASELINES:
         row = pr.loc[("BRIM", "adj_r2", m_)]
-        lines.append(f"{LABELS[m_]} & {r_all[m_]:.2f} & {r_ho[m_]:.2f} & {r_loso[m_]:.2f} & "
+        lines.append(f"{LABELS[m_]} & {r_all[m_]:.2f} & {r_ho[m_]:.2f} & {r_loso[m_]:.2f} & {r_equal[m_]:.2f} & "
                      f"{int(row['better'])}/{int(row['worse'])} & {fmt_p(row['p_holm'])} & "
                      f"{geo_mem[m_]:,.0f}".replace(",", "{,}") + f"{mark('BRIM', 'memory', m_)} & {geo_time[m_]:.2f}{mark('BRIM', 'time', m_)} \\\\")
     lines.append(f"\\brim & \\textbf{{{r_all['BRIM']:.2f}}} & \\textbf{{{r_ho['BRIM']:.2f}}} & "
-                 f"\\textbf{{{r_loso['BRIM']:.2f}}} & -- & -- & {geo_mem['BRIM']:,.0f} & {geo_time['BRIM']:.2f} \\\\")
+                 f"\\textbf{{{r_loso['BRIM']:.2f}}} & \\textbf{{{r_equal['BRIM']:.2f}}} & -- & -- & "
+                 f"{geo_mem['BRIM']:,.0f} & {geo_time['BRIM']:.2f} \\\\")
     lines.append(r"\midrule")
     for v in ["BRIM-1MB", "BRIM-100KB"]:
         cols_v = BASELINES + [v]
         lines.append(f"{LABELS[v]} & {ranks(adj[cols_v]).mean()[v]:.2f} & {ranks(adj.loc[HELD_OUT, cols_v]).mean()[v]:.2f} & "
-                     f"-- & -- & -- & {geo_mem[v]:,.0f} & {geo_time[v]:.2f} \\\\")
+                     f"-- & -- & -- & -- & {geo_mem[v]:,.0f} & {geo_time[v]:.2f} \\\\")
     lines.append(f"{LABELS['BRIM-default']} & {ranks(tab).mean()['BRIM-default']:.2f} & "
-                 f"{ranks(tab.loc[HELD_OUT]).mean()['BRIM-default']:.2f} & -- & -- & -- & -- & -- \\\\")
+                 f"{ranks(tab.loc[HELD_OUT]).mean()['BRIM-default']:.2f} & -- & -- & -- & -- & -- & -- \\\\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     with open(os.path.join(TABLES, "robustness_summary.tex"), "w") as f:
         f.write("\n".join(lines) + "\n")
