@@ -20,7 +20,8 @@ that do not depend on the other compared methods:
    baselines (Benavoli et al., JMLR 17, 2016: unlike mean-rank post-hoc tests, they do not depend on the other
    compared methods). The ablation variants are tested against BRIM in the same way (Holm over the 11 variants).
 6. Accuracy measure: per-stream ranks by adjusted R^2, RMSE and MAE.
-7. Structural size estimate vs. the size measured with the SizeOf agent, and drift counts.
+7. Structural size estimate vs. the size measured with the SizeOf agent, drift counts, and small budgets: the size of a
+   single leaf and the most leaves of the tree with 100 KB (results/raw/leaves.csv, scripts/run_leaves.sh).
 8. BRIM as a base learner: each BRIM ensemble (OzaBag, SGBR) against the ensemble with FIMT-DD, with the same tests,
    and whether that comparison stems from the tuning (held-out streams, LOSO selection, equal tuning budget and untuned
    BRIM, from the tuning runs inside the ensembles, results/raw/ensemble_tuning/).
@@ -257,6 +258,20 @@ def main():
     print(f"all BRIM runs: median ratio {b['ratio'].median():.3f}; within 2%: {np.mean(abs(b['ratio'] - 1) <= .02):.2f}; "
           f"models above 1 MB: median {big['ratio'].median():.3f}, within 2%: {np.mean(abs(big['ratio'] - 1) <= .02):.2f}")
     print(raw[raw["config"] == "BRIM"].groupby("dataset")[["warnings", "drifts"]].mean().round(1).T.to_string())
+    leaves = pd.read_csv(os.path.join(RAW, "leaves.csv"))
+    replays = leaves[leaves["config"].str.endswith("100KB")].merge(raw, on=["dataset", "config", "seed"], suffixes=("", "_main"))
+    assert len(leaves) == 2 * len(replays) == 12 * len(MAIN), "leaves.csv is incomplete"
+    assert (replays["adj_r2"] == replays["adj_r2_main"]).all(), "leaves.csv does not replay the main runs"
+    small = pd.DataFrame({"attributes": leaves.groupby("dataset")["attributes"].first()})
+    for c in ["BRIM", "BRIM-fast"]:
+        small[f"{c}: leaf (KB)"] = leaves[leaves["config"] == c].groupby("dataset")["est_bytes"].max() / 1e3
+    for c in ["BRIM-100KB", "BRIM-fast-100KB"]:
+        most = leaves[leaves["config"] == c].groupby("dataset")["max_leaves"]
+        small[f"{c}: leaves"] = most.min().astype(str) + "-" + most.max().astype(str)
+    for c in ["BRIM", "BRIM-100KB", "BRIM-fast-100KB"]:
+        small[f"{c}: adj R2"] = adj[c]
+    print("size of a single leaf just before its first split attempt, most leaves (min-max over the seeds), adjusted R2:")
+    print(small.sort_values("attributes").round(3).to_string())
 
     heading("8. Ablation: each variant against BRIM (adjusted R2, 11 streams; Holm over the 11 variants)")
     abl = os.path.join(RAW, "ablation.csv")

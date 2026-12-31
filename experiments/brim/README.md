@@ -14,6 +14,7 @@ before the class was renamed from `PLASTICRegressor`.
 |---|---|
 | `src/PrequentialBenchmark.java` | Prequential runner: accuracy, learner wall time and memory (SizeOf agent) of one run |
 | `src/TraceBenchmark.java` | Traces memory and cumulative wall time along the stream (motivating experiment) |
+| `src/LeafBenchmark.java` | Replays a run of BRIM and counts the leaves of its tree (small budgets) |
 | `src/WindowedBenchmark.java` | Prequential runner that writes the errors of consecutive windows of 100 instances (and BRIM's drift counters) to a gzipped CSV, for the analysis of the accuracy after drifts; its windows add up to the final MAE and RMSE of `PrequentialBenchmark` |
 | `scripts/env.sh` | Paths and JVM options (override with environment variables) |
 | `scripts/build.sh` | Compiles MOA and the runners, writes `build/cp.txt` |
@@ -31,6 +32,7 @@ before the class was renamed from `PLASTICRegressor`.
 | `scripts/run_ensemble.sh` | Ensemble experiments (BRIM as a base learner) on the 16 streams |
 | `SGBT.md` | SGBT classification experiment (BRIM as the base learner of SGBT; not in the paper): its runner, scripts, configs, results and run notes |
 | `scripts/run_trace.sh` | Motivating experiment (initial attempt vs. QO vs. BRIM vs. FIMT-DD on FriedmanGra) |
+| `scripts/run_leaves.sh` | Small budgets: size of a single leaf of BRIM and BRIM-fast, and most leaves of the tree with 100 KB, on the 16 streams, seeds 1–3, `PARALLEL` at a time (`results/raw/leaves.csv`, for `robustness.py`) |
 | `scripts/run_windowed.sh` | Windowed runs of `configs/windowed_methods.tsv` (the tuned baselines, BRIM and its drift- and plasticity-related ablation variants) on the 16 streams, seeds 1–3, `PARALLEL` at a time (bash ≥ 4.3), one file per run in `results/raw/windowed/`; resumable |
 | `configs/windowed_methods.tsv`, `configs/drift_positions.tsv` | Methods of the windowed runs; documented drift positions of FriedmanGra/Gsg/Lea (generator settings in the ARFF headers) and SUP2I/3A/3G (generation protocol of Sun et al., confirmed by the jumps of the attribute means) and hyperA (125K, 250K and 375K, from Gunasekara et al. 2025, confirmed by the error of every method) |
 | `analysis/drift_recovery.py` | Accuracy after drifts (R² over the 2,000 and 10,000 instances after each drift, 18 drifts on 7 streams), worst windows (16 streams) and BRIM's detection delays, with ranks and Wilcoxon–Holm tests (`results/summary/drift_recovery_*.csv`, `paper/figures/drift_recovery.pdf`: one drift per mechanism, sized for one column) |
@@ -76,6 +78,7 @@ python3 analysis/select_baselines.py   # writes configs/main_methods.tsv with th
 scripts/run_main.sh        # 16 datasets x 10 methods x 3 seeds -> results/raw/main.csv
 scripts/run_ablation.sh    # 11 datasets x 12 variants x 3 seeds -> results/raw/ablation.csv
 scripts/run_trace.sh       # motivating experiment -> results/raw/trace.csv (about 3 minutes)
+scripts/run_leaves.sh      # small budgets: leaf size, leaves of the tree -> results/raw/leaves.csv (about 30 seconds)
 PARALLEL=8 scripts/run_windowed.sh   # windowed runs for the analysis after drifts -> results/raw/windowed/ (on a server)
 scripts/run_ensemble_tuning.sh         # base learners inside OzaBag and SGBR -> results/raw/ensemble_tuning/ (see below)
 python3 analysis/select_ensembles.py   # writes configs/ensemble_methods.tsv
