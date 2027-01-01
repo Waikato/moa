@@ -10,8 +10,9 @@ Every row is compared with the selected BRIM on the same 11 streams in three mea
 the ratios of memory (peak in the ablation, final in the sensitivity, as the tuning runs measured only that) and wall
 time. A dot is a stream (mean over the seeds) and a diamond the mean of the streams (geometric mean for the ratios). Its
 value is printed beside it on blue where BRIM is better and on red where BRIM is worse, the darker the larger the
-difference. In (a), W/L counts the streams on which BRIM is more/less accurate and p is the test of that difference; the
-second W/L counts the drifts after which BRIM is more/less accurate (R^2 over the next 10,000 instances), for the
+difference. The outliers that the paper discusses are named below their dot, so that its text can cite this figure for
+them. In (a), the wins/losses of BRIM count the streams on which BRIM is more/less accurate, with the test p of that
+difference, and the drifts after which BRIM is more/less accurate (R^2 over the next 10,000 instances), for the
 variants that analysis/drift_recovery.py compares. A star marks p < 0.05 (Wilcoxon signed-rank tests with Holm's
 correction). Counts and tests are read from results/summary/robustness_ablation{,_tests}.csv and
 drift_recovery_tests.csv, so run analysis/robustness.py and analysis/drift_recovery.py first. Prints all values.
@@ -47,18 +48,21 @@ BLOCKS = [
     ([("Observers and splits", "tuned: $q$, $k$",
        [("no-QO", ""), ("no-attribute-subset", "$k = d$"), ("multiway-nominal", "")])],
      [("Observers and splits", "QO radius $q$, attributes per node $k$", ["q", "k"])])]
+# Outlying streams that the paper discusses, by row and measure. The name stands in the row below, which has to be free there
+NAMED = {("no-guarded-replacement", "adjr2"): "elevators", ("multiway-nominal", "memory"): "DemandF"}
 SYMBOLS = {"g": "G", "c": r"\delta", "R": "R", "k": "k", "q": "q", "D": "D", "B": "B"}
 INK, MUTED, DOT, HEADER = "black", "0.35", "0.6", "#e9e9e9"
 BETTER, WORSE = "#257de0", "#d9403c"  # colours behind the means: BRIM is better/worse than the changed version
 DARKEST = {"difference": 0.2, "ratio": 3}  # change in adjusted R^2 and ratio from which a mean gets the darkest shade
 SIZE = 6.5  # font size in points
+TITLES = {"ha": "center", "va": "bottom", "linespacing": 1.25}  # of the columns, in one or two lines
 
 # Layout in inches. A panel is (left edge of the dots, width of the dots, right edge of the values)
-WIDTH, ROW, TOP, BOTTOM = 7.0, 0.118, 0.27, 0.165
+WIDTH, ROW, TOP, BOTTOM = 7.0, 0.1154, 0.27, 0.165
 LEFT_A, RIGHT_A, LEFT_B, RIGHT_B = 0.0, 4.15, 4.22, 7.0
 PANELS_A = [(1.25, 0.40, 2.03), (2.97, 0.29, 3.51), (3.60, 0.24, 4.08)]
 PANELS_B = [(5.03, 0.37, 5.77), (5.81, 0.30, 6.35), (6.40, 0.29, 6.94)]
-STREAMS, P, DRIFTS = 2.28, 2.57, 2.85  # right edges of W/L over the streams, its p-value, and W/L over the drifts
+STREAMS, P, DRIFTS = 2.28, 2.57, 2.85  # right edges of the wins/losses on the streams, p and those after the drifts
 
 
 def minus(text):
@@ -112,9 +116,10 @@ class Canvas:
         self.text(left + 0.04, y + ROW / 2, name, fontweight="bold")
         self.text(right - 0.04, y + ROW / 2, parameters, ha="right", color=MUTED)
 
-    def panel(self, place, rows, title, ratio, limits, ticks, stars=frozenset(), shift=0):
+    def panel(self, place, rows, title, ratio, limits, ticks, named, stars=frozenset(), shift=0):
         """The dots, means and values of one measure; rows is a list of (y, name, values per stream). Streams beyond the
-        left limit are counted beside a triangle at that edge. The title is centred, moved right by shift."""
+        left limit are counted beside a triangle at that edge. named gives the stream of a row whose name is written below
+        its dot, with its value if it is a ratio. The title is centred, moved right by shift."""
         left, width, right = place
         ax = self.fig.add_axes([left / WIDTH, BOTTOM / self.height, width / WIDTH, 1 - (TOP + BOTTOM) / self.height])
         ax.patch.set_visible(False)
@@ -132,6 +137,13 @@ class Canvas:
                 ax.scatter([limits[0]], [y], s=12, marker="<", color=DOT, lw=0, zorder=2, clip_on=False)
                 ax.annotate(f"{len(values) - len(inside)} streams", (limits[0], y), xytext=(-3, 0), va="center",
                             ha="right", textcoords="offset points", fontsize=SIZE - 1, color=MUTED)
+            if name in named:
+                value = values[named[name]]
+                ax.plot([value, value], [y + 0.022, y + 0.62 * ROW], color=MUTED, lw=0.4, zorder=1.5)
+                # A ratio starts beside the line of BRIM, so that the line does not cross it
+                ax.annotate(f"{named[name]}: {value:.0f}" if ratio else named[name], (1 if ratio else value, y + ROW),
+                            xytext=(1.5 if ratio else 0, 0), textcoords="offset points", ha="left" if ratio else "center",
+                            va="center_baseline", fontsize=SIZE - 1, color=MUTED, zorder=6)
             if centre >= limits[0]:
                 ax.scatter([centre], [y], s=13, color=INK, marker="D", lw=0.4, edgecolor="white", zorder=3)
             self.box(right - (0.225 if ratio else 0.355), right + 0.015, y - 0.46 * ROW, 0.92 * ROW,
@@ -146,7 +158,7 @@ class Canvas:
         for side in ("top", "right", "left"):
             ax.spines[side].set_visible(False)
         ax.spines["bottom"].set(linewidth=0.5, color=MUTED)
-        self.text((left + right) / 2 + shift, -0.04, title, ha="center", va="bottom", linespacing=1.0)
+        self.text((left + right) / 2 + shift, -0.04, title, **TITLES)
 
 
 def main():
@@ -204,20 +216,26 @@ def main():
             values = [(y, name, table.loc[name, column] / table.loc[base, column] if ratio
                        else table.loc[name, column] - table.loc[base, column]) for y, name in rows]
             title, limits, ticks = {
-                "adjr2": ("$\\Delta$ adjusted $R^2$", (-0.65, 0.07), [-0.5, 0]),
+                "adjr2": ("$\\Delta$ adjusted $R^2$", (-0.65, 0.07), [-0.6, 0]),
                 "memory": ("Peak memory\n(ratio)", (0.07, 60), [1, 30]) if a
                 else ("Final memory\n(ratio)", (0.13, 6.5), [1, 5]),
                 "time": ("Wall time\n(ratio)", (0.22, 9), [1, 5]) if a
                 else ("Wall time\n(ratio)", (0.33, 2.2), [1, 2])}[measure]
             stars = {v for v, p in tests["p_holm"][measure].items() if p < 0.05} if a and ratio else set()
-            shift = -0.05 if a and not ratio else 0  # keeps the title clear of the W/L column
-            canvas.panel(place, values, title, ratio, limits, ticks, stars, shift)
+            shift = -0.09 if a and not ratio else 0  # keeps the title clear of the next one
+            named = {variant: stream for (variant, m), stream in NAMED.items() if a and m == measure}
+            canvas.panel(place, values, title, ratio, limits, ticks, named, stars, shift)
             print(f"\n{'(a)' if a else '(b)'} {title}".replace("\n(ratio)", " (ratio)"))
             for _, name, v in values:
                 print(f"  {name:40s} mean {np.exp(np.log(v).mean()) if ratio else v.mean():+.4f}, from {v.min():.3f} "
                       f"({v.idxmin()}) to {v.max():.3f} ({v.idxmax()})")
-    for x, title in [(STREAMS - 0.10, "Streams\nW/L"), (P - 0.13, "$p$"), (DRIFTS - 0.10, "Drifts\nW/L")]:
-        canvas.text(x, -0.04, title, ha="center", va="bottom", linespacing=1.0)
+    # One title over both counts says whose wins and losses they are; the line below it reaches over their columns
+    left, right = STREAMS - 0.285, DRIFTS + 0.045
+    canvas.text((left + right) / 2, -0.04, "BRIM wins/losses\n", **TITLES)
+    canvas.box(left, right, -0.151, 0.005, MUTED)
+    for x, title, style in [(STREAMS - 0.10, "Streams", "normal"), (P - 0.13, "p", "italic"),
+                            (DRIFTS - 0.10, "Drifts", "normal")]:
+        canvas.text(x, -0.04, title, style=style, **TITLES)
     # The legend stands in the free corner below the variants; each step reaches to its end, so that no gaps show
     for y, colour, label in [(start - ROW / 2, BETTER, "BRIM better"), (start + 0.075, WORSE, "BRIM worse")]:
         for n, strength in enumerate([0.04, 0.2, 0.5, 1]):
