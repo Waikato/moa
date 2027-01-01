@@ -22,6 +22,7 @@ before the class was renamed from `PLASTICRegressor`.
 | `scripts/run.sh` | Runs all (dataset, method, seed) combinations sequentially, resumable |
 | `scripts/run_main.sh`, `scripts/run_ablation.sh` | Main experiments and ablation study |
 | `scripts/run_tuning.sh`, `scripts/tune_job.sh` | Hyperparameter tuning of BRIM and the baselines on the 10 streams of `configs/tuning_datasets.txt` (the ablation streams without hyperA) |
+| `scripts/run_sensitivity.sh` | Sensitivity of the selected BRIM on hyperA, the one ablation stream that is not used for tuning: the selected configuration and the 14 configurations of its grid that differ from it in one hyperparameter, seeds 1–3, one run at a time (`results/raw/sensitivity_hyperA.csv`, not used by the selection); resumable |
 | `scripts/run_all_single.sh` | Tuning, selection and main experiments in one unattended, resumable run (memory measured at the end of each stream) |
 | `configs/tuning/*.tsv` | Tuning grids of BRIM (2,187 configurations), FIMT-DD (27), ORTO (18), AMRules (18) and SGT (18) |
 | `analysis/select_baselines.py` | Selects the best configuration of BRIM and each baseline (average rank of adjusted R²), writes `configs/main_methods.tsv` and `configs/ablation_variants.tsv` |
@@ -40,12 +41,13 @@ before the class was renamed from `PLASTICRegressor`.
 | `configs/main_datasets.txt`, `configs/tuning_datasets.txt`, `configs/ablation_datasets.txt` | Datasets (ARFF names without extension) |
 | `analysis/analyze.py` | Ranks, Friedman and Shaffer tests, 2-D CD diagrams (critdd; one row per measure), LaTeX tables |
 | `analysis/plot_trace.py` | Figure of the motivating experiment (`paper/figures/trace.pdf`) |
-| `analysis/robustness.py` | Robustness of the main comparison, from the raw results only: held-out streams, leave-one-stream-out selection, equal tuning budget, untuned BRIM, Wilcoxon–Holm tests of BRIM against each baseline (log ratios for memory and time) and of the ablation variants against BRIM, ranks by RMSE and MAE, and each BRIM ensemble against the FIMT-DD ensemble of its kind, also with held-out streams, LOSO selection, an equal tuning budget and untuned BRIM from the tuning runs inside the ensembles (`paper/tables/robustness_{summary,heldout,pairwise,ensembles,ensemble_tuning}.tex`, `results/summary/robustness_*.csv`) |
-| `analysis/plot_ablation.py` | Figure of the ablation study (`paper/figures/ablation_ranks.pdf`): average ranks of the variants in adjusted R², peak memory and wall time, with the variants that differ significantly from BRIM starred (Wilcoxon–Holm, from `robustness.py`; `--test shaffer` for Shaffer's test); run after `analyze.py` and `robustness.py` |
-| `analysis/plot_hyperparams.py` | Figures of the hyperparameter grid of BRIM (`paper/figures/hyper_{tradeoff,sensitivity,sensitivity_column}.pdf`): ranks of all configurations with the Pareto front, and one hyperparameter changed at a time from the selected configuration (in full, and summarized for one column) |
+| `analysis/robustness.py` | Robustness of the main comparison, from the raw results only: held-out streams, leave-one-stream-out selection, equal tuning budget, untuned BRIM, Wilcoxon–Holm tests of BRIM against each baseline (log ratios for memory and time) and of the ablation variants against BRIM, ranks by RMSE and MAE, and each BRIM ensemble against the FIMT-DD ensemble of its kind, also with held-out streams, LOSO selection, an equal tuning budget and untuned BRIM from the tuning runs inside the ensembles (`paper/tables/robustness_{summary,heldout,pairwise,ablation,ensembles,ensemble_tuning}.tex`, `results/summary/robustness_*.csv`) |
+| `analysis/plot_ablation.py` | Figure of the ablation and the sensitivity side by side (`paper/figures/ablation_sensitivity.pdf`), grouped by component with the hyperparameters of each, on the same 11 streams: the change in adjusted R² and the ratios of memory and wall time to the selected BRIM, per stream and on average, with the averages shaded blue where BRIM is better and red where it is worse, with p-values and stars for significant differences (Wilcoxon–Holm) and the wins/losses over streams and drifts; run after `robustness.py` and `drift_recovery.py` |
+| `analysis/plot_hyperparams.py` | Figures of the hyperparameter grid of BRIM (`paper/figures/hyper_{tradeoff,sensitivity}.pdf`): ranks of all configurations on the tuning streams with the Pareto front, and one hyperparameter changed at a time from the selected configuration, on the tuning streams and hyperA |
 | `analysis/check_paper_tables.py` | Checks that `paper/brim_kdd.tex` contains every generated table it uses, as generated |
 | `results/raw/*.csv` | One line per run (see below) |
 | `results/raw/main_default_brim.csv` | BRIM's default configuration (`-g 200 -c 1e-7 -R 200 -k 5 -q 0.25 -D 20 -B 5 -V`) on the 16 streams, seeds 1–3, for the untuned comparison of `robustness.py`; run on the Apple M5 Pro (OpenJDK 26.0.1) without memory measurement (`MEMORY_SAMPLES=0`), so only its accuracy is used; its adjusted R² on the tuning streams equals that of the tuning runs of the same configuration |
+| `results/raw/sensitivity_hyperA.csv` | The 45 runs of `scripts/run_sensitivity.sh`, made on the Apple M5 Pro (OpenJDK 26.0.1); the adjusted R² of the selected configuration equals that of the ablation, and wall times are only compared within this file |
 | `results/summary/*.csv` | Means and standard deviations over seeds, ranks, average ranks, Shaffer adjusted p-values, tuning rankings |
 | `paper/` | The paper's Overleaf project (a git submodule): `brim_kdd.tex` with the ACM class `acmart.cls` and
 `ACM-Reference-Format.bst`, generated figures (`figures/`) and tables (`tables/`) |
@@ -77,6 +79,7 @@ scripts/run_tuning.sh      # tuning of BRIM and the baselines on the 10 tuning s
 python3 analysis/select_baselines.py   # writes configs/main_methods.tsv with the selected baseline configurations
 scripts/run_main.sh        # 16 datasets x 10 methods x 3 seeds -> results/raw/main.csv
 scripts/run_ablation.sh    # 11 datasets x 12 variants x 3 seeds -> results/raw/ablation.csv
+scripts/run_sensitivity.sh # one hyperparameter of BRIM changed at a time, on hyperA -> results/raw/sensitivity_hyperA.csv (about 2 minutes)
 scripts/run_trace.sh       # motivating experiment -> results/raw/trace.csv (about 3 minutes)
 scripts/run_leaves.sh      # small budgets: leaf size, leaves of the tree -> results/raw/leaves.csv (about 30 seconds)
 PARALLEL=8 scripts/run_windowed.sh   # windowed runs for the analysis after drifts -> results/raw/windowed/ (on a server)
@@ -107,8 +110,8 @@ python3 analysis/analyze.py            # main, ablation, OzaBag and SGBR ensembl
 python3 analysis/robustness.py         # held-out, LOSO, equal tuning budget, untuned BRIM, Wilcoxon-Holm tests (about a minute)
 python3 analysis/drift_recovery.py     # accuracy after drifts and worst windows (results/raw/windowed/)
 python3 analysis/plot_trace.py         # motivating experiment (results/raw/trace.csv)
-python3 analysis/plot_ablation.py      # ablation: average ranks per measure, stars from robustness.py's Wilcoxon-Holm tests
-python3 analysis/plot_hyperparams.py   # BRIM grid: trade-off and sensitivity figures (results/raw/tuning/)
+python3 analysis/plot_ablation.py      # ablation and sensitivity side by side, with the tests of robustness.py and drift_recovery.py
+python3 analysis/plot_hyperparams.py   # BRIM grid: trade-off and sensitivity figures (results/raw/{tuning/,sensitivity_hyperA.csv})
 
 # 3. Check: nothing changed unless the raw results did; the paper uses the current tables
 git status --short . && git -C paper status --short
@@ -160,8 +163,8 @@ Shaffer groups instead of critdd's own Wilcoxon-Holm tests.
 
 Wall times depend on the machine and its load; each run uses its own JVM and the runs of an experiment are sequential.
 The results in `results/raw/` were produced on Linux servers with a 10-core Intel Xeon W-2255 (20 threads, 125 GB RAM)
-and OpenJDK 21, except for the motivating experiment (`trace*.csv`) and the runs with default configurations
-(`main_default_*.csv`). Those were made on an Apple M5 Pro (15 cores, 24 GB RAM, macOS) with OpenJDK 26.0.1, so their
+and OpenJDK 21, except for the motivating experiment (`trace*.csv`), the runs with default configurations
+(`main_default_*.csv`) and the sensitivity runs on hyperA (`sensitivity_hyperA.csv`). Those were made on an Apple M5 Pro (15 cores, 24 GB RAM, macOS) with OpenJDK 26.0.1, so their
 wall times are not comparable with the others. The single-tree experiments ran from 29 Oct to 1 Nov 2026: the tuning
 with 16 parallel jobs, then the main experiments and the ablation one run at a time, at different times.
 

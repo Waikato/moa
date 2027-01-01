@@ -1,85 +1,231 @@
 #!/usr/bin/env python3
-"""Plots the average ranks of the ablation study: one horizontal bar chart per measure (adjusted R^2, peak memory, wall
-time) side by side, sized for one column of the paper, the variants in the same order in all three (by their average
-rank in adjusted R^2, best at the top), BRIM highlighted, and a star on the variants that
-differ significantly from BRIM: by default with the Wilcoxon signed-rank test of each variant against BRIM (log ratios
-for memory and time), Holm-corrected over the variants, as in the paper; with --test shaffer, with Shaffer's post-hoc
-test on the average ranks (alpha = 0.05).
+"""Plots the ablation and the sensitivity of BRIM side by side, over the full text width of the paper
+(paper/figures/ablation_sensitivity.pdf and .png). The rows are grouped by the components of BRIM:
 
-Reads results/summary/ablation_avg_ranks.csv (written by analysis/analyze.py) and
-results/summary/robustness_ablation_tests.csv (analysis/robustness.py) or ablation_{adjr2,memory,time}_shaffer.csv
-(analysis/analyze.py), and writes paper/figures/ablation_ranks.pdf and .png.
+  (a) ablation     the variants that remove or replace a component (results/raw/ablation.csv)
+  (b) sensitivity  the tuned hyperparameters of a component, each changed from its selected value to the other values of
+                   its grid (results/raw/tuning/brim_*.csv and, for hyperA, results/raw/sensitivity_hyperA.csv)
 
-Usage: python3 analysis/plot_ablation.py [--alpha 0.05] [--test wilcoxon|shaffer]
+Every row is compared with the selected BRIM on the same 11 streams in three measures: the change in adjusted R^2 and
+the ratios of memory (peak in the ablation, final in the sensitivity, as the tuning runs measured only that) and wall
+time. A dot is a stream (mean over the seeds) and a diamond the mean of the streams (geometric mean for the ratios). Its
+value is printed beside it on blue where BRIM is better and on red where BRIM is worse, the darker the larger the
+difference. In (a), W/L counts the streams on which BRIM is more/less accurate and p is the test of that difference; the
+second W/L counts the drifts after which BRIM is more/less accurate (R^2 over the next 10,000 instances), for the
+variants that analysis/drift_recovery.py compares. A star marks p < 0.05 (Wilcoxon signed-rank tests with Holm's
+correction). Counts and tests are read from results/summary/robustness_ablation{,_tests}.csv and
+drift_recovery_tests.csv, so run analysis/robustness.py and analysis/drift_recovery.py first. Prints all values.
+
+Usage: python3 analysis/plot_ablation.py
 """
-import argparse
 import os
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
+from matplotlib.colors import to_rgb
+from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
-EXP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from plot_hyperparams import EXP_DIR, MARKED, load_means, one_at_a_time, save
+
 SUMMARY = os.path.join(EXP_DIR, "results", "summary")
-MEASURES = [("Adjusted $R^2$", "adjr2", r"Adjusted $R^2$"), ("Peak memory", "memory", "Peak memory"),
-            ("Wall time", "time", "Wall time")]  # row of ablation_avg_ranks.csv, short name, panel title
-GREY, TEAL = "#5B6B7F", "#0F8B8D"
+# Groups of rows as (component, its main hyperparameters, rows). In (a), a row is a variant and the hyperparameter setting
+# it amounts to; in (b), a tuned hyperparameter (one row per other value), listed once, under the component that it mainly
+# controls. G also sets how often the background tree is compared, min(G, R) when the splits are re-evaluated after a
+# drift, and delta when a split is revised. The blocks start at the same height in (a) and (b), so that plasticity and the
+# observers stand beside their hyperparameters.
+BLOCKS = [
+    ([("Leaves", "fixed: fading factor $\\lambda$",
+       [("mean-leaf", ""), ("no-adaptive-leaf", ""), ("no-clipping", "")]),
+      ("Drift handling", "tuned: $G$, $R$;  fixed: ADWIN confidences, $\\lambda$, memory share $\\phi$",
+       [("no-guarded-replacement", ""), ("no-drift-detection", ""), ("no-drift-reevaluation", "")])],
+     [("Tree growth", "grace period $G$, split confidence $\\delta$, depth $D$", ["g", "c", "D"])]),
+    ([("Plasticity", "tuned: $R$, $B$, $\\delta$", [("no-reevaluation", "$R = \\infty$"), ("no-restructuring", "$B = 1$")])],
+     [("Plasticity", "re-evaluation period $R$, max. branch length $B$", ["R", "B"])]),
+    ([("Observers and splits", "tuned: $q$, $k$",
+       [("no-QO", ""), ("no-attribute-subset", "$k = d$"), ("multiway-nominal", "")])],
+     [("Observers and splits", "QO radius $q$, attributes per node $k$", ["q", "k"])])]
+SYMBOLS = {"g": "G", "c": r"\delta", "R": "R", "k": "k", "q": "q", "D": "D", "B": "B"}
+INK, MUTED, DOT, HEADER = "black", "0.35", "0.6", "#e9e9e9"
+BETTER, WORSE = "#257de0", "#d9403c"  # colours behind the means: BRIM is better/worse than the changed version
+DARKEST = {"difference": 0.2, "ratio": 3}  # change in adjusted R^2 and ratio from which a mean gets the darkest shade
+SIZE = 6.5  # font size in points
+
+# Layout in inches. A panel is (left edge of the dots, width of the dots, right edge of the values)
+WIDTH, ROW, TOP, BOTTOM = 7.0, 0.118, 0.27, 0.165
+LEFT_A, RIGHT_A, LEFT_B, RIGHT_B = 0.0, 4.15, 4.22, 7.0
+PANELS_A = [(1.25, 0.40, 2.03), (2.97, 0.29, 3.51), (3.60, 0.24, 4.08)]
+PANELS_B = [(5.03, 0.37, 5.77), (5.81, 0.30, 6.35), (6.40, 0.29, 6.94)]
+STREAMS, P, DRIFTS = 2.28, 2.57, 2.85  # right edges of W/L over the streams, its p-value, and W/L over the drifts
 
 
-def significant_vs_brim(short, alpha, test="wilcoxon"):
-    """Variants whose difference to BRIM is significant (Holm-adjusted Wilcoxon or Shaffer-adjusted p <= alpha)."""
-    if test == "wilcoxon":
-        tests = pd.read_csv(os.path.join(SUMMARY, "robustness_ablation_tests.csv"))
-        return set(tests[(tests["measure"] == short) & (tests["p_holm"] <= alpha)]["variant"])
-    posthoc = pd.read_csv(os.path.join(SUMMARY, f"ablation_{short}_shaffer.csv"))
-    pairs = posthoc[(posthoc["method_a"] == "BRIM") | (posthoc["method_b"] == "BRIM")]
-    pairs = pairs[pairs["p_shaffer"] <= alpha]
-    return (set(pairs["method_a"]) | set(pairs["method_b"])) - {"BRIM"}
+def minus(text):
+    return text.replace("-", "\N{MINUS SIGN}")
+
+
+def shade(colour, strength):
+    """A light version of the colour: white at strength 0, at 1 the darkest shade on which black text is readable."""
+    return tuple(1 - 0.55 * strength ** 0.6 * (1 - np.array(to_rgb(colour))))
+
+
+def mean_shade(centre, ratio):
+    """Blue where BRIM is better, i.e., a change lowers adjusted R^2 or needs more memory or time; otherwise red."""
+    lead = np.log(centre) / np.log(DARKEST["ratio"]) if ratio else -centre / DARKEST["difference"]
+    return shade(BETTER if lead > 0 else WORSE, min(1, abs(lead)))
+
+
+def value_label(param, value):
+    v = float(value)
+    if param == "c":
+        return f"10^{{{int(round(np.log10(v)))}}}"
+    return f"{v:,.0f}".replace(",", "{,}") if v >= 1000 else f"{v:g}"
+
+
+class Canvas:
+    """A figure addressed in inches from its top left corner, below the titles for y."""
+
+    def __init__(self, height):
+        self.height = height
+        self.fig = plt.figure(figsize=(WIDTH, height))
+
+    def text(self, x, y, text, **kwargs):
+        kwargs = {"ha": "left", "va": "center_baseline", "fontsize": SIZE, "zorder": 6, **kwargs}
+        self.fig.text(x / WIDTH, 1 - (TOP + y) / self.height, text, **kwargs)
+
+    def number(self, right, y, text, star=False):
+        """A right-aligned number, with a star if it marks a significant difference."""
+        self.text(right, y, text, ha="right")
+        if star:
+            self.text(right + 0.005, y, "*", fontsize=SIZE + 0.5)
+
+    def box(self, left, right, y, height, colour, zorder=-1):
+        """A filled rectangle from y to y + height, by default behind the dots."""
+        self.fig.add_artist(plt.Rectangle((left / WIDTH, 1 - (TOP + y + height) / self.height), (right - left) / WIDTH,
+                                          height / self.height, transform=self.fig.transFigure, color=colour, lw=0,
+                                          zorder=zorder))
+
+    def header(self, left, right, y, name, parameters):
+        """The header row of a component: its name and its hyperparameters."""
+        self.box(left, right, y, ROW, HEADER, zorder=5)
+        self.text(left + 0.04, y + ROW / 2, name, fontweight="bold")
+        self.text(right - 0.04, y + ROW / 2, parameters, ha="right", color=MUTED)
+
+    def panel(self, place, rows, title, ratio, limits, ticks, stars=frozenset(), shift=0):
+        """The dots, means and values of one measure; rows is a list of (y, name, values per stream). Streams beyond the
+        left limit are counted beside a triangle at that edge. The title is centred, moved right by shift."""
+        left, width, right = place
+        ax = self.fig.add_axes([left / WIDTH, BOTTOM / self.height, width / WIDTH, 1 - (TOP + BOTTOM) / self.height])
+        ax.patch.set_visible(False)
+        ax.set_ylim(self.height - TOP - BOTTOM, 0)
+        if ratio:
+            ax.set_xscale("log")
+        ax.set_xlim(*limits)
+        ax.axvline(1 if ratio else 0, color=MUTED, lw=0.5, zorder=1)
+        for y, name, values in rows:
+            centre = np.exp(np.log(values).mean()) if ratio else values.mean()
+            inside = values[values >= limits[0]]
+            assert values.max() <= limits[1], f"{name}: {values.max()} is beyond the axis"
+            ax.scatter(inside, np.full(len(inside), y), s=6, color=DOT, lw=0, alpha=0.8, zorder=2)
+            if len(inside) < len(values):
+                ax.scatter([limits[0]], [y], s=12, marker="<", color=DOT, lw=0, zorder=2, clip_on=False)
+                ax.annotate(f"{len(values) - len(inside)} streams", (limits[0], y), xytext=(-3, 0), va="center",
+                            ha="right", textcoords="offset points", fontsize=SIZE - 1, color=MUTED)
+            if centre >= limits[0]:
+                ax.scatter([centre], [y], s=13, color=INK, marker="D", lw=0.4, edgecolor="white", zorder=3)
+            self.box(right - (0.225 if ratio else 0.355), right + 0.015, y - 0.46 * ROW, 0.92 * ROW,
+                     mean_shade(centre, ratio))
+            self.number(right, y, f"{centre:.2f}" if ratio else minus(f"{centre:.3f}".replace("-0.000", "0.000")),
+                        star=name in stars)
+        ax.xaxis.set_major_locator(FixedLocator(ticks))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: minus(f"{v:g}")))
+        ax.xaxis.set_minor_locator(NullLocator())
+        ax.tick_params(axis="x", labelsize=SIZE - 0.5, length=2, width=0.5, pad=1.5, color=MUTED)
+        ax.set_yticks([])
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set(linewidth=0.5, color=MUTED)
+        self.text((left + right) / 2 + shift, -0.04, title, ha="center", va="bottom", linespacing=1.0)
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--alpha", type=float, default=0.05)
-    parser.add_argument("--test", choices=["wilcoxon", "shaffer"], default="wilcoxon")
-    args = parser.parse_args()
-    avg = pd.read_csv(os.path.join(SUMMARY, "ablation_avg_ranks.csv")).set_index("measure")
-    variants = [c for c in avg.columns if c != "friedman_p"]
-    k = len(variants)
+    raw = pd.read_csv(os.path.join(EXP_DIR, "results", "raw", "ablation.csv"))
+    ablation = raw.groupby(["config", "dataset"])[["adj_r2", "mem_peak_bytes", "learner_wall_s"]].mean()
+    _, changes = load_means()
+    hyper = {param: (base, others) for param, base, others in one_at_a_time(changes)}
+    changes = changes.set_index(["config", "dataset"]).sort_index()
+    selected = MARKED[0][1]
+    assert set(ablation.loc["BRIM"].index) == set(changes.loc[selected].index), "(a) and (b) differ in their streams"
+    summary = pd.read_csv(os.path.join(SUMMARY, "robustness_ablation.csv")).set_index("variant")
+    tests = pd.read_csv(os.path.join(SUMMARY, "robustness_ablation_tests.csv")).set_index(["measure", "variant"])
+    drifts = pd.read_csv(os.path.join(SUMMARY, "drift_recovery_tests.csv"))
+    drifts = drifts[drifts["analysis"] == "post-drift R2, K=10000, per drift"].set_index("method")
+    shown = [v for groups, _ in BLOCKS for *_, variants in groups for v, _ in variants]
+    assert sorted(shown) == sorted(summary.index), "BLOCKS misses a variant"
 
-    # one order for the three panels: by the average rank in adjusted R^2 (barh draws bottom-up: best on top)
-    order = avg.loc[MEASURES[0][0], variants].astype(float).sort_values(ascending=False).index
+    plt.rcParams.update({"font.size": SIZE})
+    lengths = [(sum(1 + len(rows) for *_, rows in a), sum(1 + 2 * len(rows) for *_, rows in b)) for a, b in BLOCKS]
+    canvas = Canvas(TOP + BOTTOM + sum(max(pair) for pair in lengths) * ROW)
+    rows_a, rows_b, start = [], [], 0
+    for (groups_a, groups_b), pair in zip(BLOCKS, lengths):
+        y = start
+        for name, parameters, variants in groups_a:
+            canvas.header(LEFT_A, RIGHT_A, y, name, parameters)
+            for variant, setting in variants:
+                y += ROW
+                rows_a.append((y + ROW / 2, variant))
+                canvas.text(LEFT_A + 0.10, y + ROW / 2, variant + (f" ({setting})" if setting else ""))
+                streams, p = summary.loc[variant], tests.loc[("adjr2", variant), "p_holm"]
+                canvas.number(STREAMS, y + ROW / 2, f"{streams['brim_better']:.0f}/{streams['brim_worse']:.0f}")
+                canvas.number(P, y + ROW / 2, f"{p:.3f}", star=p < 0.05)
+                if variant in drifts.index:
+                    after = drifts.loc[variant]
+                    canvas.number(DRIFTS, y + ROW / 2, f"{after['brim_better']:.0f}/{after['brim_worse']:.0f}",
+                                  star=after["p_holm"] < 0.05)
+            y += ROW
+        y = start
+        for name, parameters, params in groups_b:
+            canvas.header(LEFT_B, RIGHT_B, y, name, parameters)
+            for param in params:
+                base, others = hyper[param]
+                for n, (value, config) in enumerate(others):
+                    y += ROW
+                    rows_b.append((y + ROW / 2, config))
+                    if n == 0:
+                        canvas.text(LEFT_B + 0.49, y + ROW / 2, f"${SYMBOLS[param]} = {value_label(param, base)}$", ha="right")
+                    canvas.text(LEFT_B + 0.51, y + ROW / 2, f"$\\rightarrow {value_label(param, value)}$")
+            y += ROW
+        start += max(pair) * ROW
 
-    plt.rcParams.update({"font.size": 6})
-    fig, axes = plt.subplots(1, 3, figsize=(3.3, 2.5), sharey=True)
-    for ax, (row, short, title) in zip(axes, MEASURES):
-        ranks = avg.loc[row, order].astype(float)
-        significant = significant_vs_brim(short, args.alpha, args.test)
-        colors = [TEAL if v == "BRIM" else GREY for v in order]
-        bars = ax.barh(range(k), ranks.values, color=colors, height=0.72)
-        for bar, (variant, r) in zip(bars, ranks.items()):
-            ax.text(bar.get_width() + 0.3, bar.get_y() + bar.get_height() / 2,
-                    f"{r:.2f}" + ("$^\\bigstar$" if variant in significant else ""), va="center", fontsize=5.5)
-        ax.set_title(title, fontsize=6.5)
-        ax.set_xlim(0, k + 8.5)
-        ax.set_xticks(range(0, k + 1, 4))
-        ax.spines["bottom"].set_bounds(0, k)  # the axis ends at the largest rank; the space after it holds the values
-        ax.tick_params(axis="y", length=0)
-        ax.grid(axis="x", color="#dddddd", lw=0.5)
-        ax.set_axisbelow(True)
-        for side in ("top", "right", "left"):
-            ax.spines[side].set_visible(False)
-    axes[0].set_yticks(range(k), order)
-    for label in axes[0].get_yticklabels():
-        if label.get_text() == "BRIM":
-            label.set_color(TEAL)
-            label.set_fontweight("bold")
-    axes[1].set_xlabel("Average rank")
-    fig.tight_layout(w_pad=0.6)
-    out = os.path.join(EXP_DIR, "paper", "figures", "ablation_ranks")
-    fig.savefig(out + ".pdf", bbox_inches="tight", metadata={"CreationDate": None})  # no date: reruns give identical files
-    fig.savefig(out + ".png", bbox_inches="tight", dpi=200)
-    print(f"wrote {out}.pdf|png")
+    for a, table, base, rows, panels in [(True, ablation, "BRIM", rows_a, PANELS_A), (False, changes, selected, rows_b, PANELS_B)]:
+        for place, column, measure in zip(panels, table.columns, ["adjr2", "memory", "time"]):
+            ratio = measure != "adjr2"
+            values = [(y, name, table.loc[name, column] / table.loc[base, column] if ratio
+                       else table.loc[name, column] - table.loc[base, column]) for y, name in rows]
+            title, limits, ticks = {
+                "adjr2": ("$\\Delta$ adjusted $R^2$", (-0.65, 0.07), [-0.5, 0]),
+                "memory": ("Peak memory\n(ratio)", (0.07, 60), [1, 30]) if a
+                else ("Final memory\n(ratio)", (0.13, 6.5), [1, 5]),
+                "time": ("Wall time\n(ratio)", (0.22, 9), [1, 5]) if a
+                else ("Wall time\n(ratio)", (0.33, 2.2), [1, 2])}[measure]
+            stars = {v for v, p in tests["p_holm"][measure].items() if p < 0.05} if a and ratio else set()
+            shift = -0.05 if a and not ratio else 0  # keeps the title clear of the W/L column
+            canvas.panel(place, values, title, ratio, limits, ticks, stars, shift)
+            print(f"\n{'(a)' if a else '(b)'} {title}".replace("\n(ratio)", " (ratio)"))
+            for _, name, v in values:
+                print(f"  {name:40s} mean {np.exp(np.log(v).mean()) if ratio else v.mean():+.4f}, from {v.min():.3f} "
+                      f"({v.idxmin()}) to {v.max():.3f} ({v.idxmax()})")
+    for x, title in [(STREAMS - 0.10, "Streams\nW/L"), (P - 0.13, "$p$"), (DRIFTS - 0.10, "Drifts\nW/L")]:
+        canvas.text(x, -0.04, title, ha="center", va="bottom", linespacing=1.0)
+    # The legend stands in the free corner below the variants; each step reaches to its end, so that no gaps show
+    for y, colour, label in [(start - ROW / 2, BETTER, "BRIM better"), (start + 0.075, WORSE, "BRIM worse")]:
+        for n, strength in enumerate([0.04, 0.2, 0.5, 1]):
+            canvas.box(LEFT_A + 0.10 + 0.07 * n, LEFT_A + 0.38, y - 0.04, 0.08, shade(colour, strength), zorder=n - 5)
+        canvas.text(LEFT_A + 0.42, y, label)
+    for x, title in [(LEFT_A, "(a) Ablation"), (LEFT_B, "(b) Sensitivity")]:
+        canvas.text(x + 0.04, -0.04, title, va="bottom", fontsize=SIZE + 0.5, fontweight="bold")
+    save(canvas.fig, "ablation_sensitivity", pad=0.01)
 
 
 if __name__ == "__main__":

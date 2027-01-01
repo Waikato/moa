@@ -18,7 +18,8 @@ that do not depend on the other compared methods:
 5. Pairwise tests: two-sided Wilcoxon signed-rank tests of BRIM (and its variants) against each baseline over the 16
    streams, on adjusted R^2 and on the log ratios of final memory and wall time, Holm-corrected over the four
    baselines (Benavoli et al., JMLR 17, 2016: unlike mean-rank post-hoc tests, they do not depend on the other
-   compared methods). The ablation variants are tested against BRIM in the same way (Holm over the 11 variants).
+   compared methods). The ablation variants are tested against BRIM in the same way, with the peak memory (Holm over
+   the 11 variants).
 6. Accuracy measure: per-stream ranks by adjusted R^2, RMSE and MAE.
 7. Structural size estimate vs. the size measured with the SizeOf agent, drift counts, and small budgets: the size of a
    single leaf and the most leaves of the tree with 100 KB (results/raw/leaves.csv, scripts/run_leaves.sh).
@@ -27,8 +28,8 @@ that do not depend on the other compared methods:
    BRIM, from the tuning runs inside the ensembles, results/raw/ensemble_tuning/).
 
 Writes results/summary/robustness_*.csv and
-paper/tables/robustness_{summary,heldout,pairwise,ensembles,ensemble_tuning}.tex, and prints the numbers quoted in the
-paper. Usage: python3 analysis/robustness.py  (about a minute)
+paper/tables/robustness_{summary,heldout,pairwise,ablation,ensembles,ensemble_tuning}.tex, and prints the numbers quoted
+in the paper. Usage: python3 analysis/robustness.py  (about a minute)
 """
 import glob
 import os
@@ -47,6 +48,11 @@ LABELS = {"FIMTDD": "FIMT-DD", "ORTO": "ORTO", "AMRules": "AMRules", "SGT": "SGT
           "BRIM-default": r"\brim{} (default)"}
 TUNING_KEYS = {"BRIM": "brim", "FIMTDD": "fimtdd", "ORTO": "orto", "AMRules": "amrules", "SGT": "sgt"}
 BRIM_DEFAULT = "BRIM_g200_c1e-7_R200_k5_q0.25_D20_B5"
+# The ablation variants by component, in the order of the ablation figure (analysis/plot_ablation.py)
+ABLATION_GROUPS = [("Leaves", ["mean-leaf", "no-adaptive-leaf", "no-clipping"]),
+                   ("Drift handling", ["no-guarded-replacement", "no-drift-detection", "no-drift-reevaluation"]),
+                   ("Plasticity", ["no-reevaluation", "no-restructuring"]),
+                   ("Observers and splits", ["no-QO", "no-attribute-subset", "multiway-nominal"])]
 DRAWS = 2000
 rng = np.random.default_rng(20261214)
 
@@ -282,13 +288,13 @@ def main():
     for v, p, hp in zip(variants, ps, holm(ps)):
         a, c = finite(aadj["BRIM"]), finite(aadj[v])
         abl_rows.append(dict(variant=v, brim_better=int((a > c).sum()), brim_worse=int((a < c).sum()),
-                             median_diff=float(np.median(a - c)), p=p, p_holm=hp,
+                             mean_diff=float((a - c).mean()), median_diff=float(np.median(a - c)), p=p, p_holm=hp,
                              mem_ratio=geo(amem[v] / amem["BRIM"]), time_ratio=geo(atim[v] / atim["BRIM"])))
     abl_tab = pd.DataFrame(abl_rows).sort_values("p")
     abl_tab.to_csv(os.path.join(SUMMARY, "robustness_ablation.csv"), index=False)
     print(abl_tab.round(4).to_string(index=False))
     # Tests of every variant against BRIM in all three measures (log ratios for memory and time), Holm over the
-    # variants within each measure; read by plot_ablation.py to star the significant variants
+    # variants within each measure; read by plot_ablation.py for the p-values and the stars
     test_rows = []
     for short, table, log in [("adjr2", aadj, False), ("memory", amem, True), ("time", atim, True)]:
         ps = []
@@ -313,6 +319,26 @@ def main():
           f"vs. FIMT-DD on {int((nr > fm).sum())}/11")
 
     # ---- LaTeX tables ----
+    # Every number of the ablation (Figure fig:ablation prints the means and W/L), by component
+    by_variant = abl_tab.set_index("variant")
+    p_of = tests.set_index(["measure", "variant"])["p_holm"]
+    assert sorted(v for _, vs in ABLATION_GROUPS for v in vs) == sorted(variants), "ABLATION_GROUPS misses a variant"
+    lines = [r"\begin{tabular}{lrrrrrrrr}", r"\toprule",
+             r" & \multicolumn{4}{c}{Adjusted $R^2$} & \multicolumn{2}{c}{Peak memory} & \multicolumn{2}{c}{Wall time} \\",
+             r"\cmidrule(lr){2-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}",
+             r"Variant & W/L & mean $\Delta$ & median $\Delta$ & $p$ & ratio & $p$ & ratio & $p$ \\"]
+    for group, names in ABLATION_GROUPS:
+        lines += [r"\midrule", rf"\multicolumn{{9}}{{l}}{{\emph{{{group}}}}} \\"]
+        for v in names:
+            r = by_variant.loc[v]
+            deltas = " & ".join("$" + f"{-r[c]:.3f}".replace("-0.000", "0.000") + "$" for c in ["mean_diff", "median_diff"])
+            lines.append(f"{v} & {r['brim_better']:.0f}/{r['brim_worse']:.0f} & {deltas} & {fmt_p(p_of['adjr2', v])} & "
+                         f"{r['mem_ratio']:.2f} & {fmt_p(p_of['memory', v])} & {r['time_ratio']:.2f} & "
+                         f"{fmt_p(p_of['time', v])} \\\\")
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    with open(os.path.join(TABLES, "robustness_ablation.tex"), "w") as f:
+        f.write("\n".join(lines) + "\n")
+
     geo_mem = {c: geo(mem[c]) / 1e3 for c in mem.columns}
     geo_time = {c: geo(tim[c]) for c in tim.columns}
     pr = pairs.set_index(["variant", "measure", "baseline"])
