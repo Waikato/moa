@@ -100,7 +100,7 @@ public class BasicRegressionPerformanceEvaluator extends AbstractMOAObject
                 predicted = this.fillAbstain;
             }
             double meanTarget = this.weightObserved != 0 ?
-                this.sumTarget / this.weightObserved : 0.0;
+                this.sumTarget / this.weightObserved : inst.classValue();
             this.squareError += (inst.classValue() - predicted) * (inst.classValue() - predicted);
             this.averageError += Math.abs(inst.classValue() - predicted);
             this.squareTargetError += (inst.classValue() - meanTarget) * (inst.classValue() - meanTarget);

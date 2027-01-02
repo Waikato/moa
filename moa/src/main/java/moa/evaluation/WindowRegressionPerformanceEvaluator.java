@@ -151,7 +151,6 @@ public class WindowRegressionPerformanceEvaluator extends AbstractOptionHandler
                 reset(inst.dataset().numClasses());
             }
             this.TotalweightObserved += weight;
-            this.weightObserved.add(weight);
             double predicted = prediction.length > 0 ? prediction[0] : Double.NaN;
             boolean abstention = Double.isNaN(predicted);
             if (this.countAbstentions) {
@@ -165,7 +164,8 @@ public class WindowRegressionPerformanceEvaluator extends AbstractOptionHandler
             }
 
             double meanTarget = this.weightObserved.total() != 0 ?
-                    this.sumTarget.total() / this.weightObserved.total() : 0.0;
+                    this.sumTarget.total() / this.weightObserved.total() : inst.classValue();
+            this.weightObserved.add(weight);
 
             this.squareError.add((inst.classValue() - predicted) * (inst.classValue() - predicted));
 
