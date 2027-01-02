@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Random;
 
 import org.junit.Test;
 
@@ -19,8 +18,9 @@ import moa.core.Measurement;
 
 public class RegressionPerformanceEvaluatorTest {
 
-    /** Predicts the mean of a target far from zero, which explains none of its variance. */
-    private static void checkMeanPredictor(RegressionPerformanceEvaluator evaluator) {
+    private static final double EPS = 1e-9;
+
+    private static void checkRelativeMeasures(RegressionPerformanceEvaluator evaluator) {
         List<Attribute> attributes = new ArrayList<Attribute>();
         attributes.add(new Attribute("x"));
         attributes.add(new Attribute("y"));
@@ -28,27 +28,29 @@ public class RegressionPerformanceEvaluatorTest {
         data.setClassIndex(1);
         InstancesHeader header = new InstancesHeader(data);
 
-        Random random = new Random(1);
+        // The means of the earlier targets are 10 and 12, so the baseline errors are 0, 4 and 0.
+        double[] y = {10, 14, 12};
+        double[] predicted = {10, 12, 12};
         evaluator.reset();
-        for (int i = 0; i < 500; i++) {
-            Instance instance = new DenseInstance(1.0, new double[]{0.0, 1000 + 10 * random.nextGaussian()});
+        for (int i = 0; i < y.length; i++) {
+            Instance instance = new DenseInstance(1.0, new double[]{0.0, y[i]});
             instance.setDataset(header);
-            evaluator.addResult(new InstanceExample(instance), new double[]{1000});
+            evaluator.addResult(new InstanceExample(instance), new double[]{predicted[i]});
         }
 
         Measurement[] measurements = evaluator.getPerformanceMeasurements();
-        assertEquals(0.0, Measurement.getMeasurementNamed("coefficient of determination", measurements).getValue(), 0.05);
-        assertEquals(1.0, Measurement.getMeasurementNamed("relative mean absolute error", measurements).getValue(), 0.05);
-        assertEquals(1.0, Measurement.getMeasurementNamed("relative root mean squared error", measurements).getValue(), 0.05);
+        assertEquals(0.75, Measurement.getMeasurementNamed("coefficient of determination", measurements).getValue(), EPS);
+        assertEquals(0.5, Measurement.getMeasurementNamed("relative mean absolute error", measurements).getValue(), EPS);
+        assertEquals(0.5, Measurement.getMeasurementNamed("relative root mean squared error", measurements).getValue(), EPS);
     }
 
     @Test
-    public void testMeanPredictorBasic() {
-        checkMeanPredictor(new BasicRegressionPerformanceEvaluator());
+    public void testRelativeMeasuresBasic() {
+        checkRelativeMeasures(new BasicRegressionPerformanceEvaluator());
     }
 
     @Test
-    public void testMeanPredictorWindow() {
-        checkMeanPredictor(new WindowRegressionPerformanceEvaluator());
+    public void testRelativeMeasuresWindow() {
+        checkRelativeMeasures(new WindowRegressionPerformanceEvaluator());
     }
 }

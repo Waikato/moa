@@ -9,10 +9,10 @@ Measurements
   classified instances: 99
   mean absolute error: 41327.82837752
   root mean squared error: 71341.80506192
-  relative mean absolute error: 1.18802962
-  relative root mean squared error: 1.09745117
-  coefficient of determination: -0.20439907
-  adjusted coefficient of determination: -0.32619223
+  relative mean absolute error: 1.19594727
+  relative root mean squared error: 1.09813363
+  coefficient of determination: -0.20589747
+  adjusted coefficient of determination: -0.32784215
 Model measurements
   model training instances: 99
 
@@ -24,10 +24,10 @@ Measurements
   classified instances: 199
   mean absolute error: 30202.83593335
   root mean squared error: 53837.71150907
-  relative mean absolute error: 0.94643556
-  relative root mean squared error: 1.03555503
-  coefficient of determination: -0.07237423
-  adjusted coefficient of determination: -0.12343967
+  relative mean absolute error: 0.94984575
+  relative root mean squared error: 1.03605582
+  coefficient of determination: -0.07341165
+  adjusted coefficient of determination: -0.12452649
 Model measurements
   model training instances: 199
 
@@ -39,10 +39,10 @@ Measurements
   classified instances: 299
   mean absolute error: 29482.66148527
   root mean squared error: 50135.74165675
-  relative mean absolute error: 0.95916965
-  relative root mean squared error: 0.99657145
-  coefficient of determination: 0.00684535
-  adjusted coefficient of determination: -0.02408334
+  relative mean absolute error: 0.96155508
+  relative root mean squared error: 0.99691392
+  coefficient of determination: 0.00616264
+  adjusted coefficient of determination: -0.02478731
 Model measurements
   model training instances: 299
 
@@ -54,10 +54,10 @@ Measurements
   classified instances: 399
   mean absolute error: 30151.0575403
   root mean squared error: 50921.14870993
-  relative mean absolute error: 0.92755673
-  relative root mean squared error: 0.94967066
-  coefficient of determination: 0.09812563
-  adjusted coefficient of determination: 0.07725964
+  relative mean absolute error: 0.92919017
+  relative root mean squared error: 0.94988591
+  coefficient of determination: 0.09771676
+  adjusted coefficient of determination: 0.07684131
 Model measurements
   model training instances: 399
 
@@ -69,10 +69,10 @@ Measurements
   classified instances: 499
   mean absolute error: 28532.43660114
   root mean squared error: 47899.74442943
-  relative mean absolute error: 0.89546659
-  relative root mean squared error: 0.93313575
-  coefficient of determination: 0.12925766
-  adjusted coefficient of determination: 0.11323173
+  relative mean absolute error: 0.89675252
+  relative root mean squared error: 0.93332027
+  coefficient of determination: 0.12891327
+  adjusted coefficient of determination: 0.112881
 Model measurements
   model training instances: 499
 
@@ -84,10 +84,10 @@ Measurements
   classified instances: 599
   mean absolute error: 28218.85350736
   root mean squared error: 49055.95444966
-  relative mean absolute error: 0.88889517
-  relative root mean squared error: 0.93565567
-  coefficient of determination: 0.12454847
-  adjusted coefficient of determination: 0.11117145
+  relative mean absolute error: 0.88996223
+  relative root mean squared error: 0.9358034
+  coefficient of determination: 0.12427199
+  adjusted coefficient of determination: 0.11089075
 Model measurements
   model training instances: 599
 
@@ -99,10 +99,10 @@ Measurements
   classified instances: 699
   mean absolute error: 27035.23148407
   root mean squared error: 46921.65944808
-  relative mean absolute error: 0.85965242
-  relative root mean squared error: 0.92362683
-  coefficient of determination: 0.14691348
-  adjusted coefficient of determination: 0.13577012
+  relative mean absolute error: 0.86054495
+  relative root mean squared error: 0.92375993
+  coefficient of determination: 0.14666758
+  adjusted coefficient of determination: 0.13552101
 Model measurements
   model training instances: 699
 
@@ -114,10 +114,10 @@ Measurements
   classified instances: 799
   mean absolute error: 26393.40551899
   root mean squared error: 45696.30923971
-  relative mean absolute error: 0.83746812
-  relative root mean squared error: 0.90800267
-  coefficient of determination: 0.17553115
-  adjusted coefficient of determination: 0.16612656
+  relative mean absolute error: 0.83822709
+  relative root mean squared error: 0.90811932
+  coefficient of determination: 0.1753193
+  adjusted coefficient of determination: 0.1659123
 Model measurements
   model training instances: 799
 
@@ -129,10 +129,10 @@ Measurements
   classified instances: 899
   mean absolute error: 25310.49909603
   root mean squared error: 43890.79828674
-  relative mean absolute error: 0.81704132
-  relative root mean squared error: 0.89919378
-  coefficient of determination: 0.19145055
-  adjusted coefficient of determination: 0.18326501
+  relative mean absolute error: 0.81771077
+  relative root mean squared error: 0.89930291
+  coefficient of determination: 0.19125427
+  adjusted coefficient of determination: 0.18306674
 Model measurements
   model training instances: 899
 
@@ -144,10 +144,10 @@ Measurements
   classified instances: 999
   mean absolute error: 24482.66722356
   root mean squared error: 42511.69674615
-  relative mean absolute error: 0.78821986
-  relative root mean squared error: 0.87559928
-  coefficient of determination: 0.23332591
-  adjusted coefficient of determination: 0.22634909
+  relative mean absolute error: 0.78879945
+  relative root mean squared error: 0.87569594
+  coefficient of determination: 0.23315663
+  adjusted coefficient of determination: 0.22617827
 Model measurements
   model training instances: 999
 
