@@ -72,7 +72,7 @@ public class BasicPredictionIntervalEvaluator extends AbstractMOAObject
         if (inst.weight() > 0.0) {
             if (prediction.length == 3) {
                 double meanTarget = this.weightObserved != 0 ?
-                            this.sumTarget / this.weightObserved : 0.0;
+                            this.sumTarget / this.weightObserved : inst.classValue();
                 this.weightObserved += inst.weight();
                 this.counter ++;
                 if (prediction[0] <= inst.classValue() && inst.classValue() <= prediction[2]) this.innerCounter++;
