@@ -50,8 +50,8 @@ public class BasicPredictionIntervalEvaluatorTest {
         for (int i = 0; i < n; i++) {
             sumAbs += Math.abs(y[i] - point[i]);
             sumSq += (y[i] - point[i]) * (y[i] - point[i]);
-            // Mean of the earlier targets (0 for the first one).
-            double m = i == 0 ? 0.0 : sumY / i;
+            // Mean of the earlier targets (its own value for the first one).
+            double m = i == 0 ? y[0] : sumY / i;
             sumAbsTarget += Math.abs(y[i] - m);
             sumY += y[i];
             if (point[i] - 1 <= y[i] && y[i] <= point[i] + 1) inside++;

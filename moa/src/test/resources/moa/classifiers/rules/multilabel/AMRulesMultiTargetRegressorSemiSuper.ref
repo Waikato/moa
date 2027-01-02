@@ -9,10 +9,10 @@ Measurements
   classified instances: 99
   mean absolute error: 34794.95416064
   root mean squared error: 65129.5747211
-  relative mean absolute error: 1.00023248
-  relative root mean squared error: 1.00188841
-  coefficient of determination: -0.00378039
-  adjusted coefficient of determination: -0.10528628
+  relative mean absolute error: 1.00689855
+  relative root mean squared error: 1.00251145
+  coefficient of determination: -0.0050292
+  adjusted coefficient of determination: -0.10666137
 Model measurements
   model training instances: 99
   anomaly detections: 0
@@ -29,10 +29,10 @@ Measurements
   classified instances: 199
   mean absolute error: 31087.52678275
   root mean squared error: 51752.33673783
-  relative mean absolute error: 0.97415822
-  relative root mean squared error: 0.99544337
-  coefficient of determination: 0.0090925
-  adjusted coefficient of determination: -0.03809357
+  relative mean absolute error: 0.9776683
+  relative root mean squared error: 0.99592475
+  coefficient of determination: 0.00813389
+  adjusted coefficient of determination: -0.03909783
 Model measurements
   model training instances: 199
   anomaly detections: 0
@@ -49,10 +49,10 @@ Measurements
   classified instances: 299
   mean absolute error: 29733.47445214
   root mean squared error: 49145.69117053
-  relative mean absolute error: 0.96732943
-  relative root mean squared error: 0.97689175
-  coefficient of determination: 0.0456825
-  adjusted coefficient of determination: 0.01596327
+  relative mean absolute error: 0.96973516
+  relative root mean squared error: 0.97722746
+  coefficient of determination: 0.04502649
+  adjusted coefficient of determination: 0.01528683
 Model measurements
   model training instances: 299
   anomaly detections: 0
@@ -69,10 +69,10 @@ Measurements
   classified instances: 399
   mean absolute error: 30878.74607908
   root mean squared error: 51358.13737722
-  relative mean absolute error: 0.94994309
-  relative root mean squared error: 0.95782043
-  coefficient of determination: 0.08258003
-  adjusted coefficient of determination: 0.06135438
+  relative mean absolute error: 0.95161596
+  relative root mean squared error: 0.95803752
+  coefficient of determination: 0.08216411
+  adjusted coefficient of determination: 0.06092883
 Model measurements
   model training instances: 399
   anomaly detections: 0
@@ -89,10 +89,10 @@ Measurements
   classified instances: 499
   mean absolute error: 29199.8139149
   root mean squared error: 48465.35768983
-  relative mean absolute error: 0.91641167
-  relative root mean squared error: 0.94415448
-  coefficient of determination: 0.10857232
-  adjusted coefficient of determination: 0.09216568
+  relative mean absolute error: 0.91772768
+  relative root mean squared error: 0.94434117
+  coefficient of determination: 0.10821975
+  adjusted coefficient of determination: 0.09180662
 Model measurements
   model training instances: 499
   anomaly detections: 0
@@ -109,10 +109,10 @@ Measurements
   classified instances: 599
   mean absolute error: 28373.04435178
   root mean squared error: 49053.18023401
-  relative mean absolute error: 0.89375218
-  relative root mean squared error: 0.93560276
-  coefficient of determination: 0.12464748
-  adjusted coefficient of determination: 0.11127198
+  relative mean absolute error: 0.89482508
+  relative root mean squared error: 0.93575048
+  coefficient of determination: 0.12437103
+  adjusted coefficient of determination: 0.1109913
 Model measurements
   model training instances: 599
   anomaly detections: 0
@@ -129,10 +129,10 @@ Measurements
   classified instances: 699
   mean absolute error: 27271.85831087
   root mean squared error: 46681.82880826
-  relative mean absolute error: 0.86717656
-  relative root mean squared error: 0.91890589
-  coefficient of determination: 0.15561196
-  adjusted coefficient of determination: 0.14458221
+  relative mean absolute error: 0.8680769
+  relative root mean squared error: 0.91903832
+  coefficient of determination: 0.15536857
+  adjusted coefficient of determination: 0.14433564
 Model measurements
   model training instances: 699
   anomaly detections: 0
@@ -149,10 +149,10 @@ Measurements
   classified instances: 799
   mean absolute error: 27746.90658614
   root mean squared error: 48571.53587788
-  relative mean absolute error: 0.88041499
-  relative root mean squared error: 0.9651345
-  coefficient of determination: 0.06851541
-  adjusted coefficient of determination: 0.05789011
+  relative mean absolute error: 0.88121287
+  relative root mean squared error: 0.96525848
+  coefficient of determination: 0.06827606
+  adjusted coefficient of determination: 0.05764803
 Model measurements
   model training instances: 799
   anomaly detections: 0
@@ -169,10 +169,10 @@ Measurements
   classified instances: 899
   mean absolute error: 27088.7725763
   root mean squared error: 46810.81877853
-  relative mean absolute error: 0.87444528
-  relative root mean squared error: 0.95901644
-  coefficient of determination: 0.08028747
-  adjusted coefficient of determination: 0.07097655
+  relative mean absolute error: 0.87516177
+  relative root mean squared error: 0.95913283
+  coefficient of determination: 0.08006421
+  adjusted coefficient of determination: 0.07075102
 Model measurements
   model training instances: 899
   anomaly detections: 0
@@ -189,10 +189,10 @@ Measurements
   classified instances: 999
   mean absolute error: 27231.92632342
   root mean squared error: 46872.8677322
-  relative mean absolute error: 0.8767323
-  relative root mean squared error: 0.96542486
-  coefficient of determination: 0.06795483
-  adjusted coefficient of determination: 0.05947312
+  relative mean absolute error: 0.87737698
+  relative root mean squared error: 0.96553144
+  coefficient of determination: 0.06774904
+  adjusted coefficient of determination: 0.05926546
 Model measurements
   model training instances: 999
   anomaly detections: 0
